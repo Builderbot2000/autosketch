@@ -258,7 +258,8 @@ public final class VolumeGameTests {
         });
     }
 
-    @GameTest(template = "empty", batch = "autosketch_extend")
+    // Tick budget, not wall clock: catch-up ticks after a slow batch can spend 400 ticks in 250 ms (21, S1 fix).
+    @GameTest(template = "empty", batch = "autosketch_extend", timeoutTicks = 2400)
     public static void extensionKeepsTheLinkAndIsDroppedOnRelink(GameTestHelper h) {
         FakeMcp.run(h, () -> {
             ServerPlayer p = op(h);

@@ -282,13 +282,16 @@ public final class RequestGameTests {
      * player as a plain line (a mock player's client has no client half), and the {@code prompt.result}
      * {@code queued} says so on the action bar.
      */
-    @GameTest(template = "empty", batch = "autosketch_requests", timeoutTicks = 200)
+    // Tick budget, not wall clock: catch-up ticks after a slow batch can spend 400 ticks in 250 ms (21, S1 fix).
+    @GameTest(template = "empty", batch = "autosketch_requests", timeoutTicks = 2400)
     public static void serverPathOverTheBridge(GameTestHelper h) {
         ServerPlayer p = VolumeGameTests.op(h);
         Recorder out = new Recorder();
         InGamePrompts.Output prev = InGamePrompts.setOutput(out);
         FakeMcp mcp = FakeMcp.open(List.of("prompt.close", "ui", RequestMessages.FEATURE_REQUESTS));
         var seq = mcp.start(h)
+                // Paired can come before the reader thread stores the mod's hello.
+                .thenWaitUntil(() -> check(!mcp.received("hello").isEmpty(), "waiting for the mod's hello"))
                 .thenExecute(() -> {
                     Frame hello = mcp.received("hello").get(0);
                     check(hello.header().getAsJsonArray("features").toString().contains("\"requests\""), "the mod's hello lists requests: " + hello.header());

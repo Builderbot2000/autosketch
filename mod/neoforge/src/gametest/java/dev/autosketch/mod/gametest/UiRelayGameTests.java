@@ -56,6 +56,11 @@ public final class UiRelayGameTests {
             return sent.getOrDefault(p.getUUID(), List.of());
         }
 
+        /** The frame parts only (op 0), without the client actions every client gets, such as {@code mode} on the link connecting (21, *Wire*). */
+        List<UiPayload> parts(ServerPlayer p) {
+            return of(p).stream().filter(u -> u.op() == UiPayload.FRAME).toList();
+        }
+
         /** The frames a client would have joined from its parts, in order; checks every part's order. */
         List<Frame> frames(ServerPlayer p) {
             List<Frame> out = new ArrayList<>();
@@ -132,15 +137,15 @@ public final class UiRelayGameTests {
                 })
                 .thenWaitUntil(() -> check(rec.frames(a).size() == 1, "the state reaches the named player"))
                 .thenExecute(() -> {
-                    check(rec.of(b).isEmpty(), "and not the other player");
-                    check(rec.of(c).isEmpty(), "nor a named player whose client lacks the channel");
+                    check(rec.parts(b).isEmpty(), "and not the other player");
+                    check(rec.parts(c).isEmpty(), "nor a named player whose client lacks the channel");
                     check(rec.frames(a).get(0).type().equals("ui.state"), "a ui.state");
                     check(FrameCodec.encode(big).length > 3 * 1024 * 1024, "the ghost is over 3 MiB");
                     mcp.send(big);
                 })
                 .thenWaitUntil(() -> check(rec.frames(a).size() == 2, "the ghost arrives"))
                 .thenExecute(() -> {
-                    List<UiPayload> parts = rec.of(a).stream().skip(1).toList();
+                    List<UiPayload> parts = rec.parts(a).stream().skip(1).toList();
                     check(parts.size() == 4, "in four parts, got " + parts.size());
                     for (UiPayload p : parts) check(p.data().length <= UiMessages.PART_BYTES, "each part at most 1,000,000 bytes");
                     check(java.util.Arrays.equals(FrameCodec.encode(rec.frames(a).get(1)), FrameCodec.encode(big)), "the parts join to the frame");
@@ -167,7 +172,7 @@ public final class UiRelayGameTests {
                     check(f.type().equals("ui.result") && f.header().get("ok").getAsBoolean(), "an ok ui.result");
                     check(f.header().get("request").getAsLong() == 7, "under the client's own number, not the relay's " + wireRequest[0]);
                     check(relay.pending() == 0, "nothing left pending");
-                    check(rec.of(b).isEmpty(), "b still got nothing");
+                    check(rec.parts(b).isEmpty(), "b still got nothing");
                     relay.playerJoined(a);
                 })
                 .thenWaitUntil(() -> check(rec.frames(a).size() == 4 && rec.frames(a).get(3).type().equals("ui.state"), "a joining player gets the last full state again"))

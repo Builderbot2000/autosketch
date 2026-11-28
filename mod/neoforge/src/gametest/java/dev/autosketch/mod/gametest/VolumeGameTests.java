@@ -52,6 +52,11 @@ public final class VolumeGameTests {
         p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack().withSuppressedOutput(), command);
     }
 
+    /** Sets the player's wand mode, as the swap-hands key would cycle to it (21 removed {@code /autosketch mode work|context|focus|canvas}). */
+    static void wandMode(ServerPlayer p, String name) {
+        if (!AutosketchMod.internals().wand().select(p, name)) throw new IllegalArgumentException("no wand mode " + name);
+    }
+
     static String xyz(BlockPos p) {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
@@ -68,7 +73,7 @@ public final class VolumeGameTests {
             ServerPlayer p = op(h);
             BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(2, 2, 2));
             long before = AutosketchMod.internals().volumes().link();
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
             run(p, "autosketch pos1 " + xyz(a));
             h.assertTrue(Autosketch.link().current() == null, "one corner doesn't link");
             run(p, "autosketch pos2 " + xyz(b));
@@ -85,7 +90,7 @@ public final class VolumeGameTests {
             h.assertTrue(v.link() == before + 1, "a context change keeps the link");
 
             BlockPos r1 = a.offset(40, 0, 0), r2 = a.offset(44, 3, 4);
-            run(p, "autosketch mode context");
+            VolumeGameTests.wandMode(p, "context");
             run(p, "autosketch pos1 " + xyz(r1));
             run(p, "autosketch pos2 " + xyz(r2));
             run(p, "autosketch context add");
@@ -108,7 +113,7 @@ public final class VolumeGameTests {
         FakeMcp.run(h, () -> {
             ServerPlayer p = op(h);
             BlockPos a = h.absolutePos(new BlockPos(0, 1, 0));
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
             run(p, "autosketch pos1 " + xyz(a));
             run(p, "autosketch pos2 " + xyz(a.offset(300, 100, 300)));
             h.assertTrue(Autosketch.link().current() == null, "a work volume whose context exceeds the cap is refused");
@@ -126,7 +131,7 @@ public final class VolumeGameTests {
             ServerPlayer p = op(h);
             p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BLAZE_ROD));
             h.assertTrue(Wand.isWand(p.getMainHandItem()), "any plain blaze rod is the wand (B1)");
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
 
             BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(2, 1, 2));
             h.setBlock(new BlockPos(0, 1, 0), Blocks.STONE);
@@ -147,6 +152,11 @@ public final class VolumeGameTests {
             NeoForge.EVENT_BUS.post(new LivingSwapItemsEvent.Hands(p));
             String third = AutosketchMod.internals().wand().mode(p).name();
             h.assertTrue(!third.equals("context"), "and on (" + third + ")");
+            // 21, *Removed*: /autosketch mode is the request mode now; it never changes the wand's.
+            run(p, "autosketch mode context");
+            run(p, "autosketch mode work");
+            h.assertTrue(AutosketchMod.internals().wand().mode(p).name().equals(third), "/autosketch mode leaves the wand mode: " + AutosketchMod.internals().wand().mode(p).name());
+            h.assertTrue(dev.autosketch.mod.prompt.PlayerModes.get(p) == dev.autosketch.mod.prompt.RequestMode.BUILD, "and sets no request mode");
             done(h, p);
         });
     }
@@ -178,7 +188,7 @@ public final class VolumeGameTests {
 
             op.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             op.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BLAZE_ROD));
-            run(op, "autosketch mode work");
+            VolumeGameTests.wandMode(op, "work");
             h.assertTrue(wand.leftClick(op, a, true), "an op's main-hand rod sets corner 1");
             useOn(op, stand);
             h.assertTrue(op.containerMenu == op.inventoryMenu, "clicking the brewing stand with the wand doesn't open it");
@@ -202,7 +212,7 @@ public final class VolumeGameTests {
             ServerPlayer p = op(h);
             var air = AutosketchMod.internals().air();
             p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BLAZE_ROD));
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
             BlockPos base = h.absolutePos(new BlockPos(1, 1, 1));
             p.moveTo(base.getX() + 0.5, base.getY() + 20, base.getZ() + 0.5, 0f, -90f); // high above, looking straight up
             h.assertFalse(Platform.get().hasClientHalf(p), "a mock player has no client half");
@@ -253,7 +263,7 @@ public final class VolumeGameTests {
         FakeMcp.run(h, () -> {
             ServerPlayer p = op(h);
             BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(2, 2, 2));
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
             run(p, "autosketch pos1 " + xyz(a));
             run(p, "autosketch pos2 " + xyz(b));
             var vm = AutosketchMod.internals().volumes();
@@ -303,7 +313,7 @@ public final class VolumeGameTests {
         FakeMcp mcp = FakeMcp.open();
         mcp.finish(mcp.start(h).thenExecute(() -> {
             p.setItemInHand(InteractionHand.MAIN_HAND, Wand.create());
-            run(p, "autosketch mode work");
+            VolumeGameTests.wandMode(p, "work");
             run(p, "autosketch pos1 " + xyz(a));
             run(p, "autosketch pos2 " + xyz(b));
             run(p, "autosketch context grow 6");

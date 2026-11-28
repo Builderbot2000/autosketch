@@ -13,7 +13,9 @@ import dev.autosketch.mod.protocol.Json;
 import dev.autosketch.mod.protocol.Messages;
 import dev.autosketch.mod.prompt.ChatRules.LogMode;
 import dev.autosketch.mod.prompt.InGamePrompts;
+import dev.autosketch.mod.prompt.PlayerModes;
 import dev.autosketch.mod.prompt.PromptModule;
+import dev.autosketch.mod.prompt.RequestMode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -277,12 +279,9 @@ public final class PromptGameTests {
         helper.succeed();
     }
 
-    /** 18, *Removal*: {@code /autosketch scan} is gone, under the root and the alias. */
+    /** 18, *Removal*: {@code /autosketch scan} is gone. */
     @GameTest(template = "empty")
     public static void scanIsNoLongerACommand(GameTestHelper helper) {
-        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
-        PromptModule.alias(dispatcher, "zz");
-        helper.assertTrue(dispatcher.getRoot().getChild("zz").getChild("scan") == null, "no /zz scan");
         ServerPlayer player = helper.makeMockServerPlayerInLevel();
         Recorder out = new Recorder();
         RecordingBridge all = new RecordingBridge(true, List.of("ask", "plan", "build", "select"));
@@ -391,7 +390,7 @@ public final class PromptGameTests {
     }
 
     /**
-     * B6: {@code /autosketch done} (and {@code /<alias> done}) sends {@code prompt.close} only to an MCP
+     * B6: {@code /autosketch done} sends {@code prompt.close} only to an MCP
      * whose hello lists {@code prompt.close}; an older MCP is refused on the action bar with nothing
      * sent, and with no connection the player hears no_link. The MCP's answer is a notice to that
      * player, shown whatever their notices setting.
@@ -412,10 +411,6 @@ public final class PromptGameTests {
             throw new RuntimeException(e);
         }
         helper.assertTrue(out.barOf(player).getLast().contains("ending the open request"), "the action bar says it went out: " + out.barOf(player));
-        // The alias root has it too.
-        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
-        PromptModule.alias(dispatcher, "zz");
-        helper.assertTrue(dispatcher.getRoot().getChild("zz").getChild("done") != null, "/zz done");
 
         RecordingBridge old = new RecordingBridge(true, List.of("ask", "plan", "build"));
         with(old, fixed(null), out, () -> run(player, "autosketch done"));
@@ -430,17 +425,166 @@ public final class PromptGameTests {
         helper.succeed();
     }
 
-    /** B6: askAlias is a short root for the request subcommands. */
+    /** The {@code mode} subcommand's modes, all listed by the recording MCP. */
+    private static final List<String> ALL_MODES = List.of("ask", "plan", "build", "select");
+
+    /**
+     * 21, *Part A*: {@code /autosketch mode <m>} sets the player's mode for each of the four, confirmed
+     * on the action bar, and a request with no mode (the console's entry point) goes out in it;
+     * {@code /autosketch <mode> <text>} sends its own mode for that request only and {@code done}
+     * leaves the setting as it is.
+     */
     @GameTest(template = "empty")
-    public static void aliasIsAShortRootForRequests(GameTestHelper helper) {
-        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
-        PromptModule.alias(dispatcher, "zz");
-        var root = dispatcher.getRoot().getChild("zz");
-        helper.assertTrue(root != null, "the alias is registered");
-        for (String m : List.of("ask", "select", "plan", "build")) helper.assertTrue(root.getChild(m) != null, "/zz " + m);
-        PromptModule.alias(dispatcher, "Bad Name");
-        helper.assertTrue(dispatcher.getRoot().getChild("Bad Name") == null, "a malformed alias is skipped");
+    public static void eachModeSetIsTheModeRequestsGoOutIn(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        Recorder out = new Recorder();
+        RecordingBridge all = new RecordingBridge(true, ALL_MODES, List.of("prompt.close"));
+        var prevGrant = InGamePrompts.setSelectGrant((dim, pos) -> {});
+        try {
+            helper.assertTrue(PlayerModes.get(player) == RequestMode.BUILD, "build before any setting");
+            with(all, fixed(null), out, () -> {
+                for (RequestMode m : List.of(RequestMode.ASK, RequestMode.PLAN, RequestMode.SELECT, RequestMode.BUILD)) {
+                    run(player, "autosketch mode " + m.id());
+                    helper.assertTrue(PlayerModes.get(player) == m, "the setting is " + m.id() + ": " + PlayerModes.get(player));
+                    helper.assertTrue(out.barOf(player).getLast().equals(m.line()), "confirmed on the action bar: " + out.barOf(player));
+                    InGamePrompts.request(player, "hello", Autosketch.bridge());
+                    String sent = all.sent.getLast().header().get("mode").getAsString();
+                    helper.assertTrue(sent.equals(m.id()), "sent in " + m.id() + ": " + sent);
+                }
+                helper.assertTrue(out.barOf(player).contains("Mode: plan (read and propose only)"), "the plan line as 21 words it: " + out.barOf(player));
+                run(player, "autosketch mode plan");
+                run(player, "autosketch build a wall");
+                helper.assertTrue(all.sent.getLast().header().get("mode").getAsString().equals("build"), "the subcommand's mode goes out");
+                helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "and the setting stays plan");
+                run(player, "autosketch done");
+                helper.assertTrue(all.sent.getLast().type().equals("prompt.close"), "done sends prompt.close");
+                helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "done leaves the setting");
+                run(player, "autosketch mode build");
+            });
+        } finally {
+            InGamePrompts.setSelectGrant(prevGrant);
+        }
+        leave(player);
         helper.succeed();
+    }
+
+    /**
+     * 21, *Part A*: a mode the MCP's hello doesn't list (or no mode at all, such as the removed wand
+     * modes) is refused with {@code unsupported_mode} on the action bar and the setting stays; the
+     * command suggests only the listed modes.
+     */
+    @GameTest(template = "empty")
+    public static void anUnlistedModeIsRefusedAndTheSettingStays(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        Recorder out = new Recorder();
+        RecordingBridge all = new RecordingBridge(true, ALL_MODES);
+        with(all, fixed(null), out, () -> run(player, "autosketch mode plan"));
+        RecordingBridge buildOnly = new RecordingBridge(true, List.of("build", "plan"));
+        with(buildOnly, fixed(null), out, () -> {
+            helper.assertTrue(PlayerModes.accepted(Autosketch.bridge()).equals(List.of(RequestMode.PLAN, RequestMode.BUILD)), "suggested: " + PlayerModes.accepted(Autosketch.bridge()));
+            var suggested = player.getServer().getCommands().getDispatcher()
+                    .getCompletionSuggestions(player.getServer().getCommands().getDispatcher().parse("autosketch mode ", player.createCommandSourceStack().withPermission(2))).join();
+            List<String> texts = suggested.getList().stream().map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
+            helper.assertTrue(texts.equals(List.of("build", "plan")), "only the listed modes suggested: " + texts);
+            run(player, "autosketch mode ask");
+            helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "refused: the setting stays plan");
+            helper.assertTrue(out.barOf(player).getLast().equals(InGamePrompts.modeRefusedText("ask", RequestMode.PLAN)), "unsupported_mode on the action bar: " + out.barOf(player));
+            run(player, "autosketch mode work");
+            helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN && out.barOf(player).getLast().contains("doesn't accept work"), "the wand's mode names are no request mode: " + out.barOf(player));
+            helper.assertTrue(buildOnly.sent.isEmpty(), "nothing sent");
+        });
+        with(all, fixed(null), out, () -> run(player, "autosketch mode build"));
+        leave(player);
+        helper.succeed();
+    }
+
+    /**
+     * 21, *Wire*: the {@code mode} client action goes to the player's client half on every change
+     * (not on a repeat) and on join; the store is empty after a server start ({@link
+     * PlayerModes#reset}), so everyone is back to {@code build}.
+     */
+    @GameTest(template = "empty")
+    public static void theModeActionIsSentOnChangeAndTheStoreResets(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        Recorder out = new Recorder();
+        List<String> actions = new ArrayList<>();
+        var prev = PlayerModes.setActions((p, a) -> p == player && actions.add(a));
+        try {
+            with(new RecordingBridge(true, ALL_MODES), fixed(null), out, () -> {
+                run(player, "autosketch mode plan");
+                run(player, "autosketch mode plan");
+                run(player, "autosketch mode ask");
+            });
+            helper.assertTrue(actions.equals(List.of("mode plan", "mode ask")), "one action per change: " + actions);
+            PlayerModes.sendTo(player); // what a join and a link connecting do
+            helper.assertTrue(actions.getLast().equals("mode ask"), "the mode in force: " + actions);
+            PlayerModes.reset();
+            helper.assertTrue(PlayerModes.get(player) == RequestMode.BUILD, "after a restart the mode is build");
+        } finally {
+            PlayerModes.setActions(prev);
+        }
+        leave(player);
+        helper.succeed();
+    }
+
+    /**
+     * 21, *Changes to the read-only hold*; 18, piece 7, *Mode switch*: a {@code choices.answered}
+     * naming a mode and the player who picked it sets that player's setting (confirmed on the action
+     * bar); one without a mode, or naming another player, leaves it.
+     */
+    @GameTest(template = "empty")
+    public static void aPickedSwitchingChoiceSetsTheSetting(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        Recorder out = new Recorder();
+        MinecraftServer server = player.getServer();
+        with(new RecordingBridge(true, ALL_MODES), fixed(null), out, () -> {
+            try {
+                run(player, "autosketch mode plan");
+                helper.assertTrue(!PromptModule.choiceSwitch(Messages.ChoicesAnswered.decode(new Messages.ChoicesAnswered("q1", 0).encode()), server), "no mode, no switch");
+                helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "a plain answer leaves plan");
+                PromptModule.choiceSwitch(new Messages.ChoicesAnswered("q2", 0, "build", UUID.randomUUID()), server);
+                helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "another player's switch leaves this one's");
+                Messages.ChoicesAnswered a = Messages.ChoicesAnswered.decode(new Messages.ChoicesAnswered("q3", 1, "build", player.getUUID()).encode());
+                helper.assertTrue(PromptModule.choiceSwitch(a, server), "the switch is taken");
+                helper.assertTrue(PlayerModes.get(player) == RequestMode.BUILD, "the setting follows the pick: " + PlayerModes.get(player));
+                helper.assertTrue(out.barOf(player).getLast().equals(RequestMode.BUILD.line()), "confirmed: " + out.barOf(player));
+            } catch (dev.autosketch.mod.protocol.ProtocolException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        leave(player);
+        helper.succeed();
+    }
+
+    /**
+     * briefs/console/M, *Done when*: with a fake MCP paired, {@code plan} set, a request from the
+     * console's entry point (no mode argument) reaches the MCP as {@code mode: plan}; then
+     * {@code /autosketch build x} goes out as {@code build} and the setting is still {@code plan}.
+     */
+    @GameTest(template = "empty", batch = "cs_m_mode_reaches_mcp", timeoutTicks = 200)
+    public static void theSettingReachesTheMcpAndTheOverrideLeavesIt(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        FakeMcp mcp = FakeMcp.open();
+        mcp.finish(mcp.start(helper)
+                .thenExecute(() -> {
+                    run(player, "autosketch mode plan");
+                    helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "plan set");
+                    InGamePrompts.request(player, "a gatehouse here", Autosketch.bridge());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(mcp.received("prompt").size() == 1, "waiting for the prompt"))
+                .thenExecute(() -> {
+                    String mode = mcp.received("prompt").getFirst().header().get("mode").getAsString();
+                    helper.assertTrue(mode.equals("plan"), "mode plan in the MCP's prompt: " + mode);
+                    run(player, "autosketch build x");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(mcp.received("prompt").size() == 2, "waiting for the second prompt"))
+                .thenExecute(() -> {
+                    var second = mcp.received("prompt").get(1).header();
+                    helper.assertTrue(second.get("mode").getAsString().equals("build") && second.get("text").getAsString().equals("x"), "build x: " + second);
+                    helper.assertTrue(PlayerModes.get(player) == RequestMode.PLAN, "the setting is still plan");
+                    run(player, "autosketch mode build");
+                    leave(player);
+                }));
     }
 
     @GameTest(template = "empty")

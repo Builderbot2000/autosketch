@@ -85,7 +85,7 @@ public final class LinkGameTests {
         try {
             BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(2, 2, 2));
             long link = AutosketchMod.internals().volumes().link();
-            List<String> locked = List.of("autosketch mode work", "autosketch pos1 " + VolumeGameTests.xyz(a), "autosketch pos2 " + VolumeGameTests.xyz(b),
+            List<String> locked = List.of("autosketch mode plan", "autosketch mode", "autosketch pos1 " + VolumeGameTests.xyz(a), "autosketch pos2 " + VolumeGameTests.xyz(b),
                     "autosketch pos1", "autosketch show", "autosketch clear", "autosketch notices off", "autosketch context grow 4", "autosketch context add",
                     "autosketch context clear", "autosketch air", "autosketch air on", "autosketch air reach 9", "autosketch ask hello", "autosketch plan a wall",
                     "autosketch build a wall", "autosketch select", "autosketch select the tower", "autosketch done", "autosketch log all", "autosketch focus clear");
@@ -202,7 +202,7 @@ public final class LinkGameTests {
                 .thenExecute(() -> {
                     check(Link.status() == LinkStatus.CONNECTED, "an MCP listing ui: connected");
                     check(lastSent(sent, p) == LinkStatus.CONNECTED, "the client is told connected: " + sent.get(p.getUUID()));
-                    VolumeGameTests.run(p, "autosketch mode work");
+                    VolumeGameTests.wandMode(p, "work");
                     VolumeGameTests.run(p, "autosketch pos1 " + VolumeGameTests.xyz(a));
                     VolumeGameTests.run(p, "autosketch pos2 " + VolumeGameTests.xyz(b));
                     LinkVolumes v = Autosketch.link().current();

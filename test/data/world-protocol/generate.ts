@@ -1167,6 +1167,13 @@ vector("error-too-large", "mod", "A select-mode read over contextCap in one call
     question: "q1",
     index: 1,
   });
+  vector("choices-answered-mode", "mcp", "Kev's pick of question q2's first choice switched its request to build: the lines fold and Kev's mode setting becomes build (21, Part A)", {
+    type: "choices.answered",
+    question: "q2",
+    index: 0,
+    mode: "build",
+    player: UUID_KEV,
+  });
   // Status lines (19, *Status line*): one per request, rewritten in place by the client half.
   vector("chat-status-working", "mcp", "A request's status line while its turn runs, with a Stop button", {
     type: "chat",

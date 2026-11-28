@@ -382,7 +382,7 @@ describe("bridge and fake host, protocol 3 (N−1)", () => {
 /** The frames `19` added within protocol 4 (features `requests` and `canvas`, step W1). */
 const REQUESTS_CANVAS_FRAMES = ["canvas", "canvas-confirm", "canvas-none", "canvas-set", "chat-reply-queue", "chat-status-done", "chat-status-done-no-turn-signal", "chat-status-queued", "chat-status-stopped", "chat-status-stopping", "chat-status-working", "error-canvas-too-wide", "error-patch-dropped", "hello-mcp-canvas", "hello-mod-canvas", "notice-request-stopping", "patch-drop", "prompt-result-busy", "prompt-result-queued", "request-control-queue", "request-control-queue-cancel", "request-control-stop", "ui-request-queue-cancel", "ui-request-queue-send", "ui-request-request-stop", "ui-request-request-undo", "ui-result-queue-cancel", "ui-result-queue-send", "ui-result-request-answered", "ui-result-request-refused", "ui-result-request-stop", "ui-result-request-undo"];
 /** Added within protocol 4 by feature `choices.fold` (`18`, piece 7, *Folding*). */
-const CHOICES_FOLD_FRAMES = ["chat-reply-choice-question", "chat-reply-choices-end", "choices-answered", "hello-mod-choices-fold"];
+const CHOICES_FOLD_FRAMES = ["chat-reply-choice-question", "chat-reply-choices-end", "choices-answered", "choices-answered-mode", "hello-mod-choices-fold"];
 
 describe("bridge and fake host, protocol 4", () => {
   it("pairs in protocol 4 and sees every feature the hello lists", async () => {

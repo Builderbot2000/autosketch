@@ -1,11 +1,7 @@
 package dev.autosketch.mod.prompt;
 
-import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.logging.LogUtils;
-import dev.autosketch.mod.AutosketchConfig;
 import dev.autosketch.mod.api.Autosketch;
 import dev.autosketch.mod.api.AutosketchSetup;
 import dev.autosketch.mod.api.CommandExtension;
@@ -16,16 +12,17 @@ import dev.autosketch.mod.prompt.ChatRules.LogMode;
 import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import org.slf4j.Logger;
 
 /**
  * Registers in-game requests (13, *Prompting from the game*, M13) through the skeleton's hooks:
- * {@code /autosketch ask|plan|build <text>} (B6: the subcommand names the request's mode; the
- * configured alias is a short root for them), {@code /autosketch done} (B6: the player ends the open
- * read-only request), {@code /autosketch select [text]} (18, piece 1), {@code /autosketch focus clear},
+ * {@code /autosketch mode [ask|plan|select|build]} (21, *Part A*: the player's request mode, {@link
+ * PlayerModes}), {@code /autosketch ask|plan|build <text>} (B6: the subcommand names the mode for
+ * that request only), {@code /autosketch done} (B6: the player ends the open read-only request), {@code /autosketch select [text]} (18, piece 1), {@code /autosketch focus clear},
  * {@code /autosketch log off|mine|all}, {@code /autosketch stop|queue} (19, {@link
  * dev.autosketch.mod.command.RequestCommands}), the wand's {@code focus} mode, and the handlers for
  * {@code prompt.result} and {@code chat} (status lines included, {@link StatusLines}). Each loader's setup event calls {@link #setup} (on
@@ -33,8 +30,6 @@ import org.slf4j.Logger;
  */
 public final class PromptModule {
     private PromptModule() {}
-
-    private static final Logger LOG = LogUtils.getLogger();
 
     /** The focus mode's outline colour (gold), distinct from work and context. */
     public static final int FOCUS_COLOUR = 0xFFC233;
@@ -54,12 +49,22 @@ public final class PromptModule {
         // 18, piece 7, *Folding*: the hello lists choices.fold because of this handler.
         e.messages().register("choices.answered", (m, x) -> {
             var server = Platform.get().currentServer();
-            if (server != null) ChoiceLines.onAnswered(dev.autosketch.mod.protocol.Messages.ChoicesAnswered.decode(m.frame()), server);
+            if (server == null) return;
+            var answered = dev.autosketch.mod.protocol.Messages.ChoicesAnswered.decode(m.frame());
+            choiceSwitch(answered, server);
+            ChoiceLines.onAnswered(answered, server);
         });
         Autosketch.bridge().addListener(new dev.autosketch.mod.api.Bridge.Listener() {
             @Override
             public void disconnected(dev.autosketch.mod.api.BridgeSession session) {
                 StatusLines.reset();
+            }
+
+            @Override
+            public void connected(dev.autosketch.mod.api.BridgeSession session) {
+                // 21, *Wire*: each client half hears the player's mode on the link connecting.
+                var server = Platform.get().currentServer();
+                if (server != null) server.execute(() -> PlayerModes.sendToAll(server));
             }
         });
         e.commands(PromptModule::commands);
@@ -108,18 +113,71 @@ public final class PromptModule {
                 return 1;
             }));
         r.root().then(log);
-        alias(r.dispatcher(), AutosketchConfig.get().prompts.askAlias.trim());
+    }
+
+    /**
+     * {@code /autosketch mode [ask|plan|select|build]} (21, *Part A*, *Model*): with a mode, sets the
+     * player's request mode ({@link PlayerModes}), confirmed on the action bar
+     * ({@code Mode: plan (read and propose only)}; the client half's {@code ActionBarHold} keeps the
+     * wand's repeating line from overwriting it). Suggests only the modes the MCP's hello lists; any
+     * other is refused on the action bar ({@code unsupported_mode}) and the mode stays. Without one,
+     * shows the mode in force.
+     */
+    static LiteralArgumentBuilder<CommandSourceStack> modeCommand() {
+        return Commands.literal("mode")
+                .executes(ctx -> {
+                    RequestMode m = PlayerModes.get(ctx.getSource().getPlayerOrException());
+                    ctx.getSource().sendSuccess(() -> Component.literal("Autosketch: " + m.line() + "; /autosketch mode <" + String.join("|", PlayerModes.accepted(Autosketch.bridge()).stream().map(RequestMode::id).toList()) + "> changes it"), false);
+                    return 1;
+                })
+                .then(Commands.argument("mode", StringArgumentType.word())
+                        .suggests((c, b) -> SharedSuggestionProvider.suggest(PlayerModes.accepted(Autosketch.bridge()).stream().map(RequestMode::id), b))
+                        .executes(ctx -> setMode(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "mode"))));
+    }
+
+    /** {@code /autosketch mode <m>}: 1 when the mode is now {@code m}, 0 when refused. */
+    static int setMode(ServerPlayer player, String name) {
+        RequestMode m = RequestMode.parse(name);
+        RequestMode now = PlayerModes.get(player);
+        PlayerModes.Result r = m == null ? new PlayerModes.Result(now, "unsupported_mode") : PlayerModes.set(player, m, Autosketch.bridge());
+        if (!r.ok()) {
+            InGamePrompts.output().actionBar(player, "no_link".equals(r.refusal()) ? InGamePrompts.refusal("no_link")
+                    : Component.literal(InGamePrompts.modeRefusedText(name, now)).withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        InGamePrompts.output().actionBar(player, Component.literal(r.mode().line()));
+        return 1;
+    }
+
+    /**
+     * A taken choice that switched its request's mode (18, piece 7, *Mode switch*; 21, *Changes to
+     * the read-only hold*): the player who took it gets that mode as their setting too, confirmed on
+     * the action bar as {@code /autosketch mode} is. The MCP names the mode and the player only after
+     * its own checks passed (the pick was the request's player's, the mode is one the mod lists). An
+     * answer without a mode, or a player no longer online, changes nothing. Returns whether the
+     * setting is now the choice's mode.
+     */
+    public static boolean choiceSwitch(dev.autosketch.mod.protocol.Messages.ChoicesAnswered a, net.minecraft.server.MinecraftServer server) {
+        RequestMode m = RequestMode.parse(a.mode());
+        if (m == null || a.player() == null) return false;
+        ServerPlayer p = server.getPlayerList().getPlayer(a.player());
+        if (p == null) return false;
+        boolean changed = PlayerModes.get(p) != m;
+        PlayerModes.Result r = PlayerModes.set(p, m, Autosketch.bridge());
+        if (r.ok() && changed) InGamePrompts.output().actionBar(p, Component.literal(r.mode().line()));
+        return r.ok();
     }
 
     /** The request modes with a plain {@code <text>} subcommand; {@code select} (18) has its own. */
     static final List<String> TEXT_MODES = List.of("ask", "plan", "build");
 
     /**
-     * Adds the request subcommands under {@code root} ({@code /autosketch}, or the alias), including
+     * Adds the request subcommands under {@code root} ({@code /autosketch}), including
      * {@code select [text]} (18, piece 1: the text is optional, none means the crosshair
      * block) and {@code done} (B6: ends the open read-only request).
      */
     static void requests(LiteralArgumentBuilder<CommandSourceStack> root) {
+        root.then(modeCommand());
         root.then(Commands.literal("done").executes(ctx -> InGamePrompts.done(ctx.getSource().getPlayerOrException(), Autosketch.bridge())));
         dev.autosketch.mod.command.RequestCommands.register(root); // 19: stop, queue, queue cancel <n>
         for (String mode : TEXT_MODES)
@@ -129,24 +187,5 @@ public final class PromptModule {
                 .executes(ctx -> InGamePrompts.select(ctx.getSource().getPlayerOrException(), "", Autosketch.bridge()))
                 .then(Commands.argument("text", StringArgumentType.greedyString())
                         .executes(ctx -> InGamePrompts.select(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "text"), Autosketch.bridge()))));
-    }
-
-    /**
-     * Registers the configured {@code askAlias} as a short root for the request subcommands
-     * ({@code /as build …}, 13, B6), unless it is empty, malformed or already a command.
-     */
-    public static void alias(CommandDispatcher<CommandSourceStack> dispatcher, String alias) {
-        if (alias.isEmpty()) return;
-        if (!alias.matches("[a-z0-9_-]{1,32}")) {
-            LOG.warn("Autosketch: askAlias \"{}\" isn't a valid command name; no alias registered", alias);
-            return;
-        }
-        if (dispatcher.getRoot().getChild(alias) != null) {
-            LOG.warn("Autosketch: askAlias \"{}\" is already a command; no alias registered", alias);
-            return;
-        }
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(alias).requires(src -> src.hasPermission(CommandExtension.OP_LEVEL));
-        requests(root);
-        dispatcher.register(dev.autosketch.mod.link.Link.lock(root)); // locked while no MCP is connected (16)
     }
 }

@@ -113,7 +113,7 @@ public final class FeedbackGameTests {
         mcp.finish(mcp.start(h).thenExecute(guarded(cleanup, () -> {
             standAt(withHalf, a);
             standAt(vanilla, a);
-            run(vanilla, "autosketch mode work");
+            VolumeGameTests.wandMode(vanilla, "work");
             run(vanilla, "autosketch pos1 " + xyz(a));
             run(vanilla, "autosketch pos2 " + xyz(b));
             run(withHalf, "autosketch show");
@@ -161,7 +161,7 @@ public final class FeedbackGameTests {
         mcp.finish(mcp.start(h).thenExecute(guarded(cleanup, () -> {
             standAt(withHalf, a);
             check(dev.autosketch.mod.link.Link.status() == LinkStatus.TOO_OLD, "link " + dev.autosketch.mod.link.Link.status());
-            run(withHalf, "autosketch mode work");
+            VolumeGameTests.wandMode(withHalf, "work");
             run(withHalf, "autosketch pos1 " + xyz(a));
             run(withHalf, "autosketch pos2 " + xyz(b));
             run(withHalf, "autosketch show");

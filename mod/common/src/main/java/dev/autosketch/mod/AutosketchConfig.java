@@ -128,8 +128,6 @@ public final class AutosketchConfig implements ConfigData {
 
     public static final class Prompts {
         @ConfigEntry.Gui.Tooltip
-        public String askAlias = "";
-        @ConfigEntry.Gui.Tooltip
         public double targetReach = 64.0;
     }
 
@@ -204,10 +202,6 @@ public final class AutosketchConfig implements ConfigData {
                     null, c -> c.feedback.noticesDefault, (c, v) -> {
                         if (v instanceof Boolean b) c.feedback.noticesDefault = b;
                     }),
-            new Key("prompts", "askAlias", List.of("A short top-level root for the request commands (e.g. \"as\" gives /as build <text>, /as ask <text>), or empty for none."),
-                    null, c -> c.prompts.askAlias, (c, v) -> {
-                        if (v instanceof String s) c.prompts.askAlias = s;
-                    }),
             new Key("prompts", "targetReach", List.of("How far (blocks) the crosshair block is looked for when a request attaches game context."),
                     "1.0 ~ 512.0", c -> c.prompts.targetReach, (c, v) -> {
                         if (v instanceof Double d && !d.isNaN()) c.prompts.targetReach = Math.max(1.0, Math.min(512.0, d));
@@ -241,7 +235,6 @@ public final class AutosketchConfig implements ConfigData {
             k.set().accept(this, v instanceof Integer i ? (Object) (long) i : v); // clamps numbers
         }
         if (tracking.tracker == null || !validTracker(tracking.tracker)) tracking.tracker = defaults.tracking.tracker;
-        if (prompts.askAlias == null) prompts.askAlias = defaults.prompts.askAlias;
         volumes.wandItem = itemId(volumes.wandItem) == null ? defaults.volumes.wandItem : itemId(volumes.wandItem);
     }
 
@@ -252,6 +245,24 @@ public final class AutosketchConfig implements ConfigData {
      * drops them from the file.
      */
     static final List<String> RETIRED_SECTIONS = List.of("scan");
+
+    /**
+     * Keys of earlier builds that no setting reads any more: {@code prompts.askAlias}, whose short
+     * command root was removed (21, *Removed*). Ignored with one log line on load, and dropped by the
+     * next write as retired sections are.
+     */
+    static final List<String> RETIRED_KEYS = List.of("prompts.askAlias");
+
+    /** One log line per retired key {@code text} (the file {@code name}) still sets. */
+    static void logRetiredKeys(String name, String text) {
+        for (String k : retiredKeys(text)) LOG.info("Autosketch: config/{} sets {}, which no longer exists (the command alias was removed, 21); it is ignored and dropped when the file is next written", name, k);
+    }
+
+    /** The retired keys {@code text} still sets. */
+    static List<String> retiredKeys(String text) {
+        var values = ConfigToml.parse(text);
+        return RETIRED_KEYS.stream().filter(values::containsKey).toList();
+    }
 
     /** Whether {@code text} still has a key in a retired section (logged once on load, then dropped). */
     static boolean hasRetired(String text) {
@@ -358,7 +369,9 @@ public final class AutosketchConfig implements ConfigData {
     static @Nullable AutosketchConfig migrate(Path configDir) throws IOException {
         Path legacy = configDir.resolve(LEGACY_FILE);
         if (!Files.isRegularFile(legacy)) return null;
-        AutosketchConfig c = read(Files.readString(legacy, StandardCharsets.UTF_8));
+        String text = Files.readString(legacy, StandardCharsets.UTF_8);
+        logRetiredKeys(LEGACY_FILE, text);
+        AutosketchConfig c = read(text);
         Files.move(legacy, configDir.resolve(LEGACY_FILE + ".bak"), StandardCopyOption.REPLACE_EXISTING);
         LOG.info("Autosketch: migrated config/{} to config/{} (the old file is kept as {}.bak)", LEGACY_FILE, FILE, LEGACY_FILE);
         return c;
@@ -390,6 +403,7 @@ public final class AutosketchConfig implements ConfigData {
                 Path file = dir.resolve(FILE);
                 if (Files.isRegularFile(file)) {
                     String text = Files.readString(file, StandardCharsets.UTF_8);
+                    logRetiredKeys(FILE, text);
                     if (hasRetired(text)) LOG.info("Autosketch: config/{} has a [scan] section from before /autosketch select replaced /autosketch scan; it is ignored and dropped when the file is next written", FILE);
                     return read(text);
                 }

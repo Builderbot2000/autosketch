@@ -61,7 +61,6 @@ class ConfigMigrationTest {
         assertEquals(40, c.tracking.scanPeriod);
         assertEquals(8_388_608L, c.volumes.contextCap);
         assertFalse(c.feedback.noticesDefault);
-        assertEquals("as", c.prompts.askAlias);
         assertEquals(96.5, c.prompts.targetReach);
     }
 
@@ -96,7 +95,6 @@ class ConfigMigrationTest {
         assertEquals(20, c.tracking.scanPeriod);
         assertEquals(4_194_304L, c.volumes.contextCap);
         assertTrue(c.feedback.noticesDefault);
-        assertEquals("", c.prompts.askAlias);
         assertEquals(64.0, c.prompts.targetReach);
     }
 
@@ -113,7 +111,6 @@ class ConfigMigrationTest {
                 scanPeriod = 20_0
                 [prompts]
                 targetReach = 1000
-                askAlias = 'lit\\eral'  # a comment
                 """);
         assertEquals(65535, c.bridge.port);
         assertEquals(1, c.patches.tickBudget);
@@ -121,7 +118,6 @@ class ConfigMigrationTest {
         assertEquals(4096, c.tracking.dirtyCap);
         assertEquals(200, c.tracking.scanPeriod);
         assertEquals(512.0, c.prompts.targetReach);
-        assertEquals("lit\\eral", c.prompts.askAlias);
     }
 
     /** A file from before scan's removal (18, *Removal*) keeps its other values and loses its [scan] section on the next write. */
@@ -164,7 +160,24 @@ class ConfigMigrationTest {
     @Test
     void writtenFileRoundTripsStrings() {
         AutosketchConfig c = new AutosketchConfig();
-        c.prompts.askAlias = "a\"b\\c";
-        assertEquals("a\"b\\c", AutosketchConfig.read(AutosketchConfig.write(c)).prompts.askAlias);
+        c.volumes.wandItem = "minecraft:stick";
+        assertEquals("minecraft:stick", AutosketchConfig.read(AutosketchConfig.write(c)).volumes.wandItem);
+    }
+
+    /** 21, *Removed*: a file that still sets askAlias keeps its other values; the key is named once in the log and gone after the next write. */
+    @Test
+    void retiredAskAliasIsIgnoredAndDropped(@TempDir Path dir) throws Exception {
+        AutosketchConfig.Serializer s = new AutosketchConfig.Serializer(dir);
+        String old = "[prompts]\n\taskAlias = \"as\"\n\ttargetReach = 96.5\n";
+        Files.writeString(dir.resolve("autosketch.toml"), old, StandardCharsets.UTF_8);
+        assertEquals(java.util.List.of("prompts.askAlias"), AutosketchConfig.retiredKeys(old));
+        AutosketchConfig c = s.deserialize();
+        assertEquals(96.5, c.prompts.targetReach);
+        s.serialize(c);
+        String text = Files.readString(dir.resolve("autosketch.toml"));
+        assertFalse(text.contains("askAlias"), text);
+        assertTrue(AutosketchConfig.retiredKeys(text).isEmpty());
+        // The legacy file's askAlias (LEGACY sets "as") is ignored the same way.
+        assertEquals(java.util.List.of("prompts.askAlias"), AutosketchConfig.retiredKeys(LEGACY));
     }
 }

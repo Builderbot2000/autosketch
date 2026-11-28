@@ -135,6 +135,10 @@ class UiMessagesTest {
         Messages.ChoicesAnswered answered = Messages.ChoicesAnswered.decode(FrameCodec.decode(Golden.bin("choices-answered")));
         assertEquals(new Messages.ChoicesAnswered("q1", 1), answered);
         assertEquals(Golden.json("choices-answered").getAsJsonObject("header"), answered.encode().header());
+        // 21, *Part A*: a pick that switched its request's mode names the mode and the player.
+        Messages.ChoicesAnswered switched = Messages.ChoicesAnswered.decode(FrameCodec.decode(Golden.bin("choices-answered-mode")));
+        assertEquals(new Messages.ChoicesAnswered("q2", 0, "build", java.util.UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301")), switched);
+        assertEquals(Golden.json("choices-answered-mode").getAsJsonObject("header"), switched.encode().header());
         assertEquals(Golden.json("chat-reply-choice-question").getAsJsonObject("header"), tagged.encode().header());
 
         UiMessages.UiState s = UiMessages.UiState.decode(FrameCodec.decode(Golden.bin("ui-state-fill")));

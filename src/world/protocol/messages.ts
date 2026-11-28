@@ -605,12 +605,17 @@ export interface ChatMessage {
 /**
  * `choices.answered`, MCP → mod (feature `choices.fold`; `18`, piece 7, *Folding*): question
  * `question` was answered with choice `index` (from 0), by a click or a typed number. The mod relays
- * it to the client half, which folds the question's messages to the taken choice's line.
+ * it to the client half, which folds the question's messages to the taken choice's line. When taking
+ * the choice switched its request's mode (*Mode switch*), `mode` is that mode and `player` the UUID
+ * of the player who took it: the mod sets that player's mode setting to it (`21`, *Part A*). Both
+ * absent otherwise; added within protocol 4, an older mod ignores them.
  */
 export interface ChoicesAnswered {
   type: "choices.answered";
   question: string;
   index: number;
+  mode?: RequestMode;
+  player?: string;
 }
 
 /**

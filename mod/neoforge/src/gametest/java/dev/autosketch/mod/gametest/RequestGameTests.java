@@ -14,7 +14,6 @@ import dev.autosketch.mod.protocol.RequestMessages.RequestControl;
 import dev.autosketch.mod.protocol.RequestMessages.Status;
 import dev.autosketch.mod.protocol.RequestMessages.StatusAction;
 import dev.autosketch.mod.prompt.InGamePrompts;
-import dev.autosketch.mod.prompt.PromptModule;
 import dev.autosketch.mod.prompt.StatusLines;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -154,7 +153,7 @@ public final class RequestGameTests {
 
     /**
      * The three commands each send one {@code request.control} with the player (and the position for
-     * a cancel); the alias has them; an MCP without {@code requests} gets nothing and the player hears
+     * a cancel); an MCP without {@code requests} gets nothing and the player hears
      * that it's too old; offline they're locked.
      */
     @GameTest(template = "empty")
@@ -176,11 +175,6 @@ public final class RequestGameTests {
         check(cs.get(2).action().equals("queue.cancel") && cs.get(2).position() == 2, "queue cancel 2: " + cs.get(2));
         check(listed.sent.stream().allMatch(f -> f.id() == null), "no id, as prompt.close");
         check(out.barOf(p).equals(List.of(RequestCommands.STOPPING)), "the stop says it went out, the MCP answers the rest: " + out.barOf(p));
-
-        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
-        PromptModule.alias(dispatcher, "zz");
-        var alias = dispatcher.getRoot().getChild("zz");
-        check(alias.getChild("stop") != null && alias.getChild("queue") != null && alias.getChild("queue").getChild("cancel") != null, "/zz stop, queue, queue cancel");
 
         RecordingBridge old = new RecordingBridge(true, List.of("prompt.close", "ui"));
         Recorder out2 = new Recorder();

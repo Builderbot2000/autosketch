@@ -56,6 +56,15 @@ This replaces `13`'s B6 rule ("a read-only request holds its mode until `/autosk
 - `askAlias` (mod config) and the alias root it registered (`PromptModule.alias`), with its GameTests. The config key is ignored with a log line if it is still set.
 - `/autosketch mode work|context|focus|canvas` (`VolumeCommands`). The new `mode` subcommand belongs to the prompt module.
 
+### As built (M1, 2026-11-28)
+
+- **The store** is `PlayerModes` (server half, `…prompt`): a map from UUID to `RequestMode`, a missing entry meaning `build`, emptied on server start. `set` refuses a mode the MCP's hello doesn't list (`unsupported_mode`, `no_link` without an MCP) and leaves the setting; a change tells its listeners and sends the `mode <m>` client action (op 3), which also goes out on join and when the link connects. `InGamePrompts.request(player, text, bridge)`, with no mode, sends in the setting (a `select` setting sends a select request with its grant): the console's entry point for S1.
+- **The confirmation** is a plain action-bar line (`Mode: plan (read and propose only)`). The client half's `ActionBarHold` already keeps the wand's repeating line from overwriting a line that isn't a mode line, so the server half needed nothing more.
+- **The hold rule needed no MCP change.** The MCP's hold already ends with the next delivered request, which now carries the player's setting, so switching to `build` lifts it with the next request; `/autosketch done` still sends `prompt.close` and leaves the setting.
+- **A picked switch reaches the mod on `choices.answered`** (decided in M1). No frame the server half sees carried it: the pick's `ui.request` (`choices.pick {id, index}`) has no mode, a typed number is an ordinary `prompt`, and the choice reply names the mode only in its text, while the MCP may still refuse the switch (another player's pick). So `choices.answered` gained optional `mode` and `player` (`13`, *Folding*), sent only when the switch was taken, after the MCP's own checks; the mod sets that player's setting and confirms it on the action bar. Within protocol 4 and feature `choices.fold`, no vector changed (`choices-answered-mode` is new).
+- **Without a player** (server console, RCON), `pos1`/`pos2 <x y z>` always set the work volume, and `context add <x y z> <x y z>` names a context box, since `mode context` is gone; the e2e harness uses it.
+- **`askAlias`** is listed as a retired key (`AutosketchConfig.RETIRED_KEYS`): a file that still sets it logs one line on load and loses it on the next write.
+
 ## Part B — The console
 
 ### Three states
@@ -222,7 +231,7 @@ Briefs: `docs/briefs/console/` (one row per step; each silo edits only its own r
 
 | Step | Part | State |
 |---|---|---|
-| M1 | A: mode store, `/autosketch mode`, hold rule, `mode` action, removals | not built |
+| M1 | A: mode store, `/autosketch mode`, hold rule, `mode` action, removals | Built (2026-11-28; *As built (M1)*). Mod: `PlayerModes`, `RequestMode`, `PromptModule` (`mode` subcommand, `choiceSwitch`; alias removed), `VolumeCommands` (wand `mode` removed, `context add <from> <to>`, `status` lists both modes), `AutosketchConfig` (`askAlias` retired), `PromptEvents` (reset on server start, action on join). Wire: optional `mode`/`player` on `choices.answered`, both codecs, MCP sends them on a taken switch (`src/world/prompt.ts`). Tests: GameTests `eachModeSetIsTheModeRequestsGoOutIn`, `anUnlistedModeIsRefusedAndTheSettingStays`, `theModeActionIsSentOnChangeAndTheStoreResets`, `aPickedSwitchingChoiceSetsTheSetting`, `theSettingReachesTheMcpAndTheOverrideLeavesIt` (fake MCP), `wandClicksAndSwapHands` (swap-hands still cycles, `/autosketch mode` leaves the wand); JUnit `ConfigMigrationTest` (retired `askAlias`), `UiMessagesTest` (vector); `test/unit/ui/choices.test.ts` (the fold names mode and player on a switch) |
 | R1 | C: `world_reply` `text`, one-message replies, `ReplyText` | built (*Part C*, *As built (R1)*) |
 | C1 | B: console shell (states, keys, size, icon, input, footer, settings) | not built |
 | S1 | *Wire*, *Output routing*: `console.*` requests, marker, relay | not built |

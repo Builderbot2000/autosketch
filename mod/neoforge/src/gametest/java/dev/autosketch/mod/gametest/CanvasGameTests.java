@@ -102,7 +102,7 @@ public final class CanvasGameTests {
                 check(AutosketchMod.internals().players().get(p[0].getUUID()).show, "show turns the outlines on");
 
                 // The wand's canvas mode: two corners, widened.
-                run(p[0], "autosketch mode canvas");
+                VolumeGameTests.wandMode(p[0], "canvas");
                 check(AutosketchMod.internals().wand().mode(p[0]).name().equals("canvas"), "mode canvas");
                 BlockPos a = new BlockPos((cx << 4) + 5, 70, (cz << 4) + 9), b = new BlockPos(((cx + 3) << 4) + 2, 80, ((cz + 1) << 4) + 1);
                 run(p[0], "autosketch pos1 " + xyz(a));
@@ -188,7 +188,7 @@ public final class CanvasGameTests {
                 Box c = canvas().box();
                 check(c != null, "canvas set");
                 canvasBox[0] = c;
-                run(p[0], "autosketch mode work");
+                VolumeGameTests.wandMode(p[0], "work");
                 run(p[0], "autosketch pos1 " + xyz(at));
                 run(p[0], "autosketch pos2 " + xyz(at.offset(3, 3, 3)));
                 check(Autosketch.link().current() != null && c.equals(canvas().box()), "a work volume inside the canvas keeps it");

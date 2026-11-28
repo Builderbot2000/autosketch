@@ -1,6 +1,7 @@
 package dev.autosketch.mod.client.ui.console;
 
 import com.google.gson.JsonObject;
+import dev.autosketch.mod.prompt.InGamePrompts;
 import dev.autosketch.mod.prompt.ReplyText;
 import dev.autosketch.mod.prompt.StatusLines;
 import dev.autosketch.mod.protocol.RequestMessages.Status;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -92,9 +94,15 @@ public final class ConsoleEntries {
      * A request's status row (19, *Status line*), replaced in place as its status changes, with the
      * request's activity folded in: its latest line dimmed under the row, or, with Ctrl+O
      * ({@code detail}), every line dimmed and italic. A row may have activity before its first status.
+     * The status's buttons ({@code [Stop]}, {@code [Undo request]}, {@code [Send now]},
+     * {@code [Cancel]}: whichever its state's {@code actions} offer) are clickable while focused, each
+     * running {@code /autosketch action <n>} with the number the server half kept for it
+     * ({@code actionIds}), as the button in chat does; a button without a number is drawn dark grey and
+     * does nothing, as in chat. Only the button's own span is clickable.
      */
-    public record Request(long request, @Nullable Status status, List<String> activity, boolean detail) implements ConsoleEntry {
+    public record Request(long request, @Nullable Status status, List<Long> actionIds, List<String> activity, boolean detail) implements ConsoleEntry {
         public Request {
+            actionIds = List.copyOf(actionIds);
             activity = List.copyOf(activity);
         }
 
@@ -107,12 +115,62 @@ public final class ConsoleEntries {
             return "request:" + request;
         }
 
-        /** The status line with its buttons' labels, as chat shows it. */
+        /** The status line with its buttons, as chat shows it; a clickable button's style carries its command. */
         Component line() {
             if (status == null) return Component.empty();
             MutableComponent c = Component.literal(status.line()).withStyle(StatusLines.colour(status.state()));
-            for (StatusAction a : status.actions()) c.append(Component.literal("  [" + a.label() + "]").withStyle(ChatFormatting.AQUA));
+            List<StatusAction> actions = status.actions();
+            for (int i = 0; i < actions.size(); i++) {
+                Component label = Component.literal("[" + actions.get(i).label() + "]");
+                c.append(Component.literal("  "));
+                if (i < actionIds.size()) {
+                    String command = InGamePrompts.actionCommand(actionIds.get(i));
+                    c.append(label.copy().withStyle(st -> st.withColor(TextColor.fromRgb(LINK & 0xFFFFFF)).withUnderlined(true)
+                            .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))));
+                } else c.append(label.copy().withStyle(ChatFormatting.DARK_GRAY));
+            }
             return c;
+        }
+
+        /** The action number of the button at {@code x} pixels into row {@code row} of the status line wrapped to {@code width}, or 0. */
+        long buttonAt(Font font, int width, int row, int x) {
+            if (status == null || x < 0) return 0;
+            List<FormattedCharSequence> rows = wrap(font, line(), width);
+            if (row < 0 || row >= rows.size() || x >= font.width(rows.get(row))) return 0;
+            Style st = font.getSplitter().componentStyleAtWidth(rows.get(row), x);
+            ClickEvent ev = st == null ? null : st.getClickEvent();
+            if (ev == null) return 0;
+            for (long id : actionIds) if (InGamePrompts.actionCommand(id).equals(ev.getValue())) return id;
+            return 0;
+        }
+
+        @Override
+        public @Nullable Runnable click(Font font, int width, int row, int x) {
+            long id = buttonAt(font, width, row, x);
+            return id > 0 ? () -> ConsoleCommands.action(id) : null;
+        }
+
+        /**
+         * Where the button labelled {@code label} sits in the rows wrapped to {@code width}: its row and
+         * the x of its middle, or null when the row offers no such clickable button (tests click it).
+         */
+        public int @Nullable [] button(Font font, int width, String label) {
+            if (status == null) return null;
+            long id = 0;
+            for (int i = 0; i < status.actions().size() && i < actionIds.size(); i++)
+                if (status.actions().get(i).label().equals(label)) id = actionIds.get(i);
+            if (id == 0) return null;
+            List<FormattedCharSequence> rows = wrap(font, line(), width);
+            for (int r = 0; r < rows.size(); r++) {
+                int first = -1, last = -1;
+                for (int x = 0; x < font.width(rows.get(r)); x++)
+                    if (buttonAt(font, width, r, x) == id) {
+                        if (first < 0) first = x;
+                        last = x;
+                    }
+                if (first >= 0) return new int[] {r, (first + last) / 2};
+            }
+            return null;
         }
 
         /** The activity lines shown: all of them with detail, else the latest. */

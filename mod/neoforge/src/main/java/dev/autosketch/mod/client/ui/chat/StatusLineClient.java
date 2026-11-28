@@ -73,12 +73,17 @@ public final class StatusLineClient {
 
     static void onFrame(Frame f, Record m) {
         if (!(m instanceof Status s)) return;
+        show(s, actionIds(f));
+    }
+
+    /** The {@code /autosketch action} numbers the server half added to a relayed status frame, one per button (none when absent). */
+    public static List<Long> actionIds(Frame f) {
         List<Long> ids = new ArrayList<>();
         JsonElement e = f.header().get(StatusLines.ACTION_IDS);
         if (e != null && e.isJsonArray())
             for (JsonElement x : (JsonArray) e)
                 if (x.isJsonPrimitive() && x.getAsJsonPrimitive().isNumber()) ids.add(x.getAsLong());
-        show(s, ids);
+        return ids;
     }
 
     /**

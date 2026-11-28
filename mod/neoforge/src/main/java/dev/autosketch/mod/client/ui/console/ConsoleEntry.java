@@ -36,4 +36,13 @@ public interface ConsoleEntry {
     default @Nullable Runnable click(Font font, int width, int row) {
         return click();
     }
+
+    /**
+     * What a click {@code x} GUI pixels into row {@code row} does while focused, or null: for an
+     * entry whose clickable part is a span of a row (a status row's buttons). By default the whole
+     * row's {@link #click(Font, int, int)}.
+     */
+    default @Nullable Runnable click(Font font, int width, int row, int x) {
+        return click(font, width, row);
+    }
 }

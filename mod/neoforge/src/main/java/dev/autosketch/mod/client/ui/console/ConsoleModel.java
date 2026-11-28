@@ -36,7 +36,7 @@ public final class ConsoleModel {
     private String historyDraft = "";
     private final List<ConsoleEntry> transcript = new ArrayList<>();
     private int scroll;
-    private boolean unseen, question, working;
+    private boolean unseen, question, working, detail;
     private int queued;
     private @Nullable String mode;
     private List<String> modes = MODE_ORDER;
@@ -167,6 +167,21 @@ public final class ConsoleModel {
         changes++;
     }
 
+    /** Marks the transcript changed without adding or replacing an entry (an entry changed how it draws). */
+    public void touch() {
+        changes++;
+    }
+
+    /** Ctrl+O: activity shown in full under each request's row, not folded to its latest line (21, *Transcript*). */
+    public boolean detail() {
+        return detail;
+    }
+
+    public void toggleDetail() {
+        detail = !detail;
+        changes++;
+    }
+
     /** Counts every transcript change, so a renderer can cache its wrapped rows. */
     public int changes() {
         return changes;
@@ -272,7 +287,7 @@ public final class ConsoleModel {
         historyIndex = -1;
         historyDraft = "";
         clearTranscript();
-        unseen = question = working = false;
+        unseen = question = working = detail = false;
         queued = 0;
         mode = null;
         modes = MODE_ORDER;

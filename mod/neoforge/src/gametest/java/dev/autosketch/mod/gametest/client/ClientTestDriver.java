@@ -210,13 +210,16 @@ public final class ClientTestDriver {
                 case WORLD -> world(mc);
                 case MCP_START -> {
                     if (!Files.isRegularFile(pairingFile())) return;
+                    // 21, *Output routing*: only the console suite runs as a console client; the others
+                    // test the chat paths a client half without the console marker keeps.
+                    dev.autosketch.mod.client.ui.console.ConsoleClient.setMarker(CONSOLE_SUITES.contains(suite.name()));
                     suite.startMcp(ClientTestSuite.script(suite.name()));
                     phase = Phase.MCP_WAIT;
                     phaseStartTick = tick;
                 }
                 case MCP_WAIT -> {
                     // Connected on the bridge, and the client half has heard so (L's link state).
-                    if (Autosketch.bridge().connected() && LinkState.get() != LinkState.State.OFFLINE) {
+                    if (Autosketch.bridge().connected() && LinkState.get() != LinkState.State.OFFLINE && markerHeard(mc)) {
                         if (suiteIndex == 0) timing("fake MCP connected");
                         phase = Phase.STEPS;
                         stepIndex = 0;
@@ -240,6 +243,17 @@ public final class ClientTestDriver {
             fail("driver error in phase " + phase + ": " + t);
             finish();
         }
+    }
+
+    /** Suites run with the client half's {@code console} marker on (21, *Output routing*). */
+    static final java.util.Set<String> CONSOLE_SUITES = java.util.Set.of("console");
+
+    /** Whether the server half has the marker as the driver set it for this suite. */
+    private boolean markerHeard(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return true;
+        var p = server.getPlayerList().getPlayer(mc.player.getUUID());
+        return p == null || dev.autosketch.mod.ui.relay.ConsoleClients.features(p).contains(dev.autosketch.mod.ui.relay.ConsoleClients.FEATURE_CONSOLE) == dev.autosketch.mod.client.ui.console.ConsoleClient.marker();
     }
 
     /** Opens the test world, creating it (flat, creative, cheats on) when it doesn't exist. */

@@ -81,13 +81,17 @@ public final class StatusLineClient {
         show(s, ids);
     }
 
-    /** Adds or replaces the request's line. */
+    /**
+     * Adds or replaces the request's line. For a console client (21, *Output routing*) the row lives in
+     * the console ({@code ConsoleTranscript}), so only the status is kept here, for the HUD.
+     */
     static void show(Status s, List<Long> actionIds) {
         Minecraft mc = Minecraft.getInstance();
-        Component line = component(s, actionIds);
         Entry entry = ENTRIES.computeIfAbsent(s.request(), k -> new Entry());
         entry.status = s;
         entry.seq = ++seq;
+        if (dev.autosketch.mod.client.ui.console.ConsoleTranscript.active()) return;
+        Component line = component(s, actionIds);
         ChatComponent chat = mc.gui.getChat();
         List<GuiMessage> all = ((ChatComponentAccess) chat).autosketch$allMessages();
         int at = entry.message == null ? -1 : indexOf(all, entry.message);

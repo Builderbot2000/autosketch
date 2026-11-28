@@ -16,7 +16,9 @@ import org.lwjgl.glfw.GLFW;
  * world stays in front (21, principle 4). Its keys edit {@link ConsoleModel}'s input, which holds the
  * draft, the history and the scroll, so they survive every state change; the screen itself holds
  * nothing. Esc leaves focus and keeps the draft and the expansion. It closes itself when the link
- * drops or a replay opens.
+ * drops or a replay opens. Ctrl+C copies a selection or stops the running request, Ctrl+O shows or
+ * folds activity, and with an open question and an empty input ↑/↓ or a digit select a choice that
+ * Enter sends ({@link ConsoleTranscript}).
  *
  * <p>1.21.x: {@code Screen.renderBackground} (blur since 1.20.5), {@code mouseScrolled}'s two deltas
  * and {@code charTyped}'s signature are where a port looks first.
@@ -67,6 +69,7 @@ public final class ConsoleScreen extends Screen {
         ConsoleInput.Wrapper w = ConsoleHud.wrapper(font);
         int iw = inputWidth();
         boolean shift = (mods & GLFW.GLFW_MOD_SHIFT) != 0, ctrl = (mods & GLFW.GLFW_MOD_CONTROL) != 0;
+        boolean question = in.isEmpty() && ConsoleTranscript.openQuestion() != null;
         switch (key) {
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
                 if (shift) in.newline();
@@ -76,21 +79,57 @@ public final class ConsoleScreen extends Screen {
                 if (shift) ConsoleClient.cycleMode();
             }
             case GLFW.GLFW_KEY_UP -> {
-                if (!in.up(w, iw)) m.historyBack();
+                if (question) ConsoleTranscript.moveChoice(-1);
+                else {
+                    in.mark(shift);
+                    if (!in.up(w, iw) && !shift) m.historyBack();
+                }
             }
             case GLFW.GLFW_KEY_DOWN -> {
-                if (!in.down(w, iw)) m.historyForward();
+                if (question) ConsoleTranscript.moveChoice(1);
+                else {
+                    in.mark(shift);
+                    if (!in.down(w, iw) && !shift) m.historyForward();
+                }
             }
-            case GLFW.GLFW_KEY_LEFT -> in.left();
-            case GLFW.GLFW_KEY_RIGHT -> in.right();
-            case GLFW.GLFW_KEY_HOME -> in.home(w, iw);
-            case GLFW.GLFW_KEY_END -> in.end(w, iw);
+            case GLFW.GLFW_KEY_LEFT -> {
+                in.mark(shift);
+                in.left();
+            }
+            case GLFW.GLFW_KEY_RIGHT -> {
+                in.mark(shift);
+                in.right();
+            }
+            case GLFW.GLFW_KEY_HOME -> {
+                in.mark(shift);
+                in.home(w, iw);
+            }
+            case GLFW.GLFW_KEY_END -> {
+                in.mark(shift);
+                in.end(w, iw);
+            }
             case GLFW.GLFW_KEY_BACKSPACE -> in.backspace();
             case GLFW.GLFW_KEY_DELETE -> in.delete();
             case GLFW.GLFW_KEY_PAGE_UP -> m.scrollBy(ConsoleHud.lastVisible());
             case GLFW.GLFW_KEY_PAGE_DOWN -> m.scrollBy(-ConsoleHud.lastVisible());
             case GLFW.GLFW_KEY_V -> {
                 if (ctrl && minecraft != null) in.insert(minecraft.keyboardHandler.getClipboard());
+                else return super.keyPressed(key, scanCode, mods);
+            }
+            case GLFW.GLFW_KEY_A -> {
+                if (ctrl) in.selectAll();
+                else return super.keyPressed(key, scanCode, mods);
+            }
+            case GLFW.GLFW_KEY_C -> {
+                // 21, *Keys*: with text selected, copies; otherwise stops the running request (19, *Stop*).
+                if (!ctrl) return super.keyPressed(key, scanCode, mods);
+                if (in.hasSelection()) {
+                    if (minecraft != null) minecraft.keyboardHandler.setClipboard(in.selected());
+                } else ConsoleTranscript.stop();
+            }
+            case GLFW.GLFW_KEY_O -> {
+                if (ctrl) ConsoleTranscript.toggleDetail();
+                else return super.keyPressed(key, scanCode, mods);
             }
             default -> {
                 return super.keyPressed(key, scanCode, mods);
@@ -102,6 +141,8 @@ public final class ConsoleScreen extends Screen {
     @Override
     public boolean charTyped(char c, int mods) {
         if (!StringUtil.isAllowedChatCharacter(c)) return false;
+        // 21, *Questions*: with an open question and nothing typed, its digit selects that choice.
+        if (c >= '1' && c <= '9' && model().input().isEmpty() && ConsoleTranscript.openQuestion() != null && ConsoleTranscript.selectChoice(c - '0')) return true;
         model().input().insert(String.valueOf(c));
         return true;
     }

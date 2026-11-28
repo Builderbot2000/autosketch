@@ -63,6 +63,7 @@ public final class ConsoleClientTests {
         s.step("a fresh console; the toggle on keypad 5", () -> {
             s.mc().setScreen(null);
             model().reset();
+            dev.autosketch.mod.client.ui.console.ConsoleTranscript.reset();
             AutosketchKeys.CONSOLE_TOGGLE.setKeyModifierAndCode(KeyModifier.NONE, InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_KP_5));
             net.minecraft.client.KeyMapping.resetMapping();
         });
@@ -171,7 +172,7 @@ public final class ConsoleClientTests {
     @ClientTest("console")
     public static void historyOnTheFirstAndLastRows(ClientTestSuite s) {
         start(s);
-        s.step("send two prompts (C1: kept in the history, Enter leaves focus)", () -> {
+        s.step("send two prompts (kept in the history, Enter leaves focus)", () -> {
             ConsoleClient.focus();
             type("first");
             key(GLFW.GLFW_KEY_ENTER, 0);
@@ -180,7 +181,7 @@ public final class ConsoleClientTests {
             type("second");
             key(GLFW.GLFW_KEY_ENTER, 0);
             check(model().history().equals(List.of("first", "second")), "history " + model().history());
-            check(model().transcript().stream().anyMatch(e -> e.plain().equals("> second")), "the prompt in the transcript");
+            check(model().transcript().stream().anyMatch(e -> e.plain().startsWith("[build] second")), "the prompt in the transcript");
         });
         s.step("Enter on an empty input leaves focus", () -> {
             ConsoleClient.focus();
@@ -280,19 +281,32 @@ public final class ConsoleClientTests {
             check(HudOverlay.lines().get(0).endsWith(" · plan mode"), "collapsed HUD " + HudOverlay.lines());
             HudOverlay.setCollapsed(false);
         });
-        s.step("Shift+Tab cycles build → ask → plan → select (C1: the footer follows)", () -> {
+        s.step("the server's mode to plan; focus", () -> {
             model().setWorking(false);
             model().setQueued(0);
+            check(s.onServer(server -> dev.autosketch.mod.prompt.PlayerModes.set(s.serverPlayer(server), dev.autosketch.mod.prompt.RequestMode.PLAN, dev.autosketch.mod.api.Autosketch.bridge()).ok()), "plan set");
             ConsoleClient.focus();
-            key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT);
-            check(model().mode().equals("select"), "plan → " + model().mode());
-            key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT);
-            check(model().mode().equals("build") && ConsoleHud.footer(model()).startsWith("⏵⏵ build mode"), "select → " + model().mode());
-            key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT);
-            check(model().mode().equals("ask"), "build → " + model().mode());
-            key(GLFW.GLFW_KEY_TAB, 0);
-            check(model().mode().equals("ask"), "Tab alone doesn't cycle");
         });
+        s.waitUntil("plan", () -> model().mode().equals("plan"), 100);
+        s.step("Shift+Tab", () -> key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT));
+        s.waitUntil("plan → select, the footer following the server's answer", () -> {
+            check(model().mode().equals("select") && ConsoleHud.footer(model()).startsWith("⏸ select mode"), "mode " + model().mode());
+            return true;
+        }, 100);
+        s.step("Shift+Tab", () -> key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT));
+        s.waitUntil("select → build", () -> {
+            check(model().mode().equals("build") && ConsoleHud.footer(model()).startsWith("⏵⏵ build mode"), "mode " + model().mode());
+            return true;
+        }, 100);
+        s.step("Shift+Tab, then Tab alone", () -> {
+            key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT);
+            key(GLFW.GLFW_KEY_TAB, 0);
+        });
+        s.waitUntil("build → ask, and Tab alone doesn't cycle", () -> {
+            check(model().mode().equals("ask"), "mode " + model().mode());
+            check(s.onServer(server -> dev.autosketch.mod.prompt.PlayerModes.get(s.serverPlayer(server))) == dev.autosketch.mod.prompt.RequestMode.ASK, "the server's setting");
+            return true;
+        }, 100);
         end(s);
     }
 

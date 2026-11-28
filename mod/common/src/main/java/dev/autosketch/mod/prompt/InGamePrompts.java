@@ -294,7 +294,8 @@ public final class InGamePrompts {
         boolean reply = chat.reply();
         Messages.ChatAction action = chat.action();
         long actionId = action == null ? 0 : remember(action);
-        List<Component> plain = format(chat.lines(), reply, -1, 0);
+        // The action's line is its own message for everyone; clickable only for the client half.
+        List<Component> plain = action == null ? format(chat.lines(), reply, -1, 0) : format(chat.lines(), reply, action.line(), 0, null);
         List<Component> withAction = action == null ? plain : format(chat.lines(), reply, action.line(), actionId, actionHover(action.kind()));
         int reached = 0;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
@@ -368,34 +369,48 @@ public final class InGamePrompts {
         return kind.equals("choices.pick") ? CHOICE_HOVER : ACTION_HOVER;
     }
 
-    /** Activity dimmed and italic; replies prominent, with the agent named. Long lines wrapped. */
+    /**
+     * Activity dimmed and italic, one message per piece of {@link ChatRules#WRAP} characters. A reply is
+     * one message (21, *Part C*, {@link ReplyText#chat}), except a clickable line, which is its own (one
+     * click action per chat message), so the lines before and after it are one message each.
+     */
     public static List<Component> format(List<String> lines, boolean reply) {
         return format(lines, reply, -1, 0);
     }
 
-    /** As {@link #format(List, boolean)}; every piece of line {@code clickLine} runs action {@code actionId} when clicked. */
+    /** As {@link #format(List, boolean)}; line {@code clickLine} runs action {@code actionId} when clicked. */
     static List<Component> format(List<String> lines, boolean reply, int clickLine, long actionId) {
         return format(lines, reply, clickLine, actionId, ACTION_HOVER);
     }
 
-    /** As above, with the clickable line's hover text (also the client half's, for the choice lines it adds, {@link ChoiceLines}). */
-    public static List<Component> format(List<String> lines, boolean reply, int clickLine, long actionId, String hover) {
+    /**
+     * As above, with the clickable line's hover text (also the client half's, for the choice lines it
+     * adds, {@link ChoiceLines}). A null {@code hover} keeps line {@code clickLine} its own message as
+     * plain text, for a player who can't click it.
+     */
+    public static List<Component> format(List<String> lines, boolean reply, int clickLine, long actionId, @Nullable String hover) {
         List<Component> out = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++)
-            for (String piece : ChatRules.wrap(lines.get(i), ChatRules.WRAP)) {
-                MutableComponent c;
-                if (reply) {
-                    MutableComponent text = Component.literal(piece).withStyle(ChatFormatting.WHITE);
-                    if (i == clickLine) {
-                        String command = actionCommand(actionId);
-                        text = Component.literal(piece).withStyle(s -> s.withColor(ChatFormatting.AQUA).withUnderlined(true)
-                                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-                                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
-                    }
-                    c = Component.literal("Agent: ").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD).append(text);
-                } else c = Component.literal("· " + piece).withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC);
-                out.add(c);
-            }
+        if (!reply) {
+            for (String line : lines)
+                for (String piece : ChatRules.wrap(line, ChatRules.WRAP))
+                    out.add(Component.literal("· " + piece).withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+            return out;
+        }
+        boolean click = clickLine >= 0 && clickLine < lines.size();
+        List<String> before = click ? lines.subList(0, clickLine) : lines;
+        if (!ReplyText.parse(before).isEmpty()) out.add(ReplyText.chat(before));
+        if (!click) return out;
+        MutableComponent line = Component.literal(ReplyText.plain(List.of(lines.get(clickLine))));
+        if (hover == null) line = line.withStyle(ChatFormatting.WHITE);
+        else {
+            String command = actionCommand(actionId);
+            line = line.withStyle(s -> s.withColor(ChatFormatting.AQUA).withUnderlined(true)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+        }
+        out.add(ReplyText.agent().append(line));
+        List<String> after = lines.subList(clickLine + 1, lines.size());
+        if (!ReplyText.parse(after).isEmpty()) out.add(ReplyText.chat(after));
         return out;
     }
 }

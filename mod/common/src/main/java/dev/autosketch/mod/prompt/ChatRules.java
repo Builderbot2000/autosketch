@@ -34,7 +34,7 @@ public final class ChatRules {
         }
     }
 
-    /** Longest line shown in one chat message; longer lines wrap at a space where there is one. */
+    /** Longest activity line shown in one chat message; longer lines wrap at a space where there is one. Replies aren't wrapped: each is one message (21, *Part C*, {@link ReplyText}). */
     public static final int WRAP = 100;
 
     /**

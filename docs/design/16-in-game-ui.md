@@ -118,7 +118,7 @@ The player is frozen during replay, so its keys can reuse movement-adjacent keys
 
 ### HUD
 
-A small corner panel, toggled with a key binding: the open request and its mode, open jobs (count and the newest briefs), the last refusal, and token totals for the current prompt (`13`, B3). One line when collapsed. It replaces nothing: the activity lines in chat (`13`, *Prompting from the game*) stay. Its request line starts with the player's request mode once the server half's `mode` action arrived (`21`), and the collapsed line ends with it, so a player who keeps the console collapsed still sees it.
+A small corner panel, toggled with a key binding: the open request and its mode, open jobs (count and the newest briefs), the last refusal, and token totals for the current prompt (`13`, B3). One line when collapsed. It replaces nothing: the activity lines in chat (`13`, *Prompting from the game*) stay, or go to the console for a client with it (`21`, *Output routing*). Its request line starts with the player's request mode once the server half's `mode` action arrived (`21`), and the collapsed line ends with it, so a player who keeps the console collapsed still sees it.
 
 ### Ghost blocks
 

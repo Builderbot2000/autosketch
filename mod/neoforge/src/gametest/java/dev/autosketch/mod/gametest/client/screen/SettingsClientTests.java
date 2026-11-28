@@ -3,6 +3,7 @@ package dev.autosketch.mod.gametest.client.screen;
 import static dev.autosketch.mod.gametest.client.ClientTestSuite.check;
 
 import com.google.gson.JsonObject;
+import dev.autosketch.mod.client.ui.console.ConsoleSettings;
 import dev.autosketch.mod.client.ui.screen.SettingsScreen;
 import dev.autosketch.mod.gametest.client.ClientTest;
 import dev.autosketch.mod.gametest.client.ClientTestSuite;
@@ -24,11 +25,16 @@ public final class SettingsClientTests {
         return Ui.screen(SettingsScreen.class);
     }
 
+    /** The rows from the MCP's settings.list, without the client half's console group (21). */
+    private static List<String> mcpKeys() {
+        return screen().controls().keySet().stream().filter(k -> !k.startsWith("console.")).toList();
+    }
+
     private static void open(ClientTestSuite s) {
         s.waitUntil("connected", Ui.connected(), 400);
         s.step("open the settings screen", () -> s.mc().setScreen(new SettingsScreen(null)));
         s.waitUntil("the rows arrived", () -> {
-            check(screen().controls().size() == 5, "controls " + screen().controls().keySet());
+            check(mcpKeys().size() == 5, "controls " + screen().controls().keySet());
             return true;
         }, 200);
     }
@@ -38,7 +44,9 @@ public final class SettingsClientTests {
         open(s);
         s.step("each row has the control its row names, in row order", () -> {
             var c = screen().controls();
-            check(List.copyOf(c.keySet()).equals(List.of("observe.snapshots", "observe.deltas", "scope.maxDepth", "library.roots", "assets.instance")), "order " + c.keySet());
+            check(mcpKeys().equals(List.of("observe.snapshots", "observe.deltas", "scope.maxDepth", "library.roots", "assets.instance")), "order " + c.keySet());
+            // 21: the console's own settings follow, from the client half's file.
+            check(List.copyOf(c.keySet()).subList(5, c.size()).equals(List.of("console.side", "console.width", "console.lines", "console.opacity", "console.peek", "console.keepFocus")), "console rows " + c.keySet());
             check(c.get("observe.snapshots") instanceof Button b && b.getMessage().getString().equals("merge"), "select " + c.get("observe.snapshots").getMessage().getString());
             check(c.get("observe.deltas") instanceof Button b && b.getMessage().getString().equals("on"), "toggle " + c.get("observe.deltas").getMessage().getString());
             check(c.get("scope.maxDepth") instanceof EditBox e && e.getValue().equals("2"), "number field");
@@ -109,5 +117,34 @@ public final class SettingsClientTests {
             return true;
         }, 100);
         s.cleanup("close", () -> s.mc().setScreen(null));
+    }
+
+    @ClientTest("screen")
+    public static void consoleRowsSaveInTheClientHalf(ClientTestSuite s) {
+        open(s);
+        int[] before = new int[1];
+        s.waitUntil("the console.peek row is in view", Ui.reveal(() -> screen().controls().get("console.peek"), 40, 100), 100);
+        s.step("click console.peek (on)", () -> {
+            before[0] = Ui.requests(s, "settings.set").size();
+            check(ConsoleSettings.bool(ConsoleSettings.PEEK), "peek starts on");
+            Ui.click(screen().controls().get("console.peek"));
+        });
+        s.waitUntil("saved in the client's file, nothing sent to the MCP", () -> {
+            check(!ConsoleSettings.bool(ConsoleSettings.PEEK), "peek still on");
+            var m = screen().message("console.peek");
+            check(m != null && m.getString().equals("saved to " + ConsoleSettings.FILE), "message " + m);
+            check(Ui.requests(s, "settings.set").size() == before[0], "a settings.set went to the MCP");
+            return true;
+        }, 100);
+        s.waitUntil("the row's Reset is in view", Ui.reveal(() -> screen().controls().get("console.peek"), 40, 100), 100);
+        s.step("Reset it", () -> Ui.click(Ui.onRow(screen().controls().get("console.peek"), "Reset")));
+        s.waitUntil("back to the default", () -> {
+            check(ConsoleSettings.bool(ConsoleSettings.PEEK), "peek off");
+            return true;
+        }, 100);
+        s.cleanup("close; the default", () -> {
+            ConsoleSettings.unset("console.peek");
+            s.mc().setScreen(null);
+        });
     }
 }

@@ -102,6 +102,7 @@ async function instances(args: string[], ctx: Ctx): Promise<number> {
   found.candidates.forEach((c, k) => {
     ctx.out(rows[k]!.map((cell, i) => (i < rows[k]!.length - 1 ? cell.padEnd(widths[i]!) : cell)).join("  "));
     if (!c.check.ok) ctx.out(`  can't load yet: ${c.check.detail}`);
+    for (const n of c.check.notes ?? []) ctx.out(`  ${n}`);
   });
   ctx.out("");
   ctx.out("Choose one with: autosketch setup --instance <id>");
@@ -129,6 +130,7 @@ async function setup(args: string[], ctx: Ctx): Promise<number> {
     if (workspace) c.workspace = resolve(expandHome(workspace));
   }, ctx.path);
   ctx.out(`Saved instance ${choice.name} (${choice.check.detail}): ${choice.folder}`);
+  for (const n of choice.check.notes ?? []) ctx.out(`  ${n}`);
   if (choice.version || choice.baseJar) ctx.out(`  with ${[choice.version && `version ${choice.version}`, choice.baseJar && `base jar ${choice.baseJar}`].filter(Boolean).join(", ")}`);
   if (workspace) ctx.out(`Saved workspace ${resolve(expandHome(workspace))}`);
   ctx.out(`in ${ctx.path}. A running Autosketch server picks it up on its next tool call.`);

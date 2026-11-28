@@ -4,6 +4,7 @@ import dev.autosketch.mod.api.Autosketch;
 import dev.autosketch.mod.client.ui.LinkState;
 import dev.autosketch.mod.client.ui.UiToggles;
 import dev.autosketch.mod.client.ui.chat.StatusLineClient;
+import dev.autosketch.mod.client.ui.console.ConsoleClient;
 import dev.autosketch.mod.client.ui.overlay.OverlayClient;
 import dev.autosketch.mod.client.ui.overlay.OverlayState;
 import dev.autosketch.mod.protocol.RequestMessages.Status;
@@ -82,7 +83,7 @@ public final class HudOverlay {
     /** The panel's lines as drawn now (before truncation to width); empty when the HUD shows nothing. */
     public static List<String> lines() {
         if (!LinkState.connected() || !UiToggles.hud) return List.of();
-        return lines(OverlayClient.state(), collapsed, StatusLineClient.active(), StatusLineClient.queued());
+        return lines(OverlayClient.state(), collapsed, StatusLineClient.active(), StatusLineClient.queued(), ConsoleClient.model().knownMode());
     }
 
     /** The lines for a state, without a request status. */
@@ -97,6 +98,15 @@ public final class HudOverlay {
      * added while neither is set.
      */
     public static List<String> lines(OverlayState s, boolean collapsed, @Nullable Status active, int queued) {
+        return lines(s, collapsed, active, queued, null);
+    }
+
+    /**
+     * The lines, with the player's request mode as the server half's {@code mode} action last set it
+     * (21, *Changes to other specs*: the request line reads it, so a player who keeps the console
+     * collapsed still sees the mode). {@code mode} null (no action yet) leaves the lines as before.
+     */
+    public static List<String> lines(OverlayState s, boolean collapsed, @Nullable Status active, int queued, @Nullable String mode) {
         RequestInfo r = s.request();
         List<Job> jobs = s.jobs();
         Tokens t = s.tokens();
@@ -110,11 +120,13 @@ public final class HudOverlay {
             if (x != null) b.append(" · refused ").append(x.code());
             if (active != null) b.append(" · ").append(active.state());
             if (queued > 0) b.append(" · ").append(queued).append(" queued");
+            if (mode != null) b.append(" · ").append(mode).append(" mode");
             out.add(b.toString());
             return out;
         }
         out.add(r == null ? "Autosketch: no open request" : "Autosketch " + r.mode() + ": " + r.text());
-        if (active != null || queued > 0) out.add(requestLine(active, queued));
+        if (mode != null) out.add(mode + " mode · " + requestLine(active, queued));
+        else if (active != null || queued > 0) out.add(requestLine(active, queued));
         out.add("Jobs: " + jobs.size());
         for (int i = jobs.size() - 1; i >= Math.max(0, jobs.size() - BRIEFS); i--) out.add("  " + jobs.get(i).brief());
         if (x != null) out.add("Refused " + x.code() + ": " + x.text());

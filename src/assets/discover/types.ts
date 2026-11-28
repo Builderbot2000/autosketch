@@ -27,6 +27,8 @@ export interface InstanceCheck {
   detail: string;
   /** Mod jars in the game folder's `mods/`. */
   mods: number;
+  /** Other findings, one line each: a console key shared with another binding in options.txt (`21`, *Keys*). */
+  notes?: string[];
 }
 
 /** One instance discovery found (`14`, *Instance discovery*; the contract in docs/briefs/release/README.md). */

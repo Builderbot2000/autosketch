@@ -603,12 +603,14 @@ The **dirty cap is at most 4,096 positions** (one section's worth); the mod may 
 |---|---|---|
 | `type`, `id` | | The prompt's id |
 | `delivered` | boolean | |
-| `reason` | string | Only when refused: `no_link` (no linked document), `not_allowed` (not on `world.promptPlayers`), `no_listener` (no agent session will receive it), `unsupported_mode` (protocol 2: the prompt's mode isn't one the MCP's hello listed; the mod should have refused it itself, and shows this code the same way), `busy` (feature `requests`: the player's queue already holds 8 prompts, `19`, *Queueing*) |
+| `reason` | string | Only when refused: `no_link` (no linked document; since 2026-11-28 the MCP no longer sends it, delivering an unlinked request talk only instead, *Talk-only requests* below, so the mod's own `no_link` means no connection), `not_allowed` (not on `world.promptPlayers`), `no_listener` (no agent session will receive it), `unsupported_mode` (protocol 2: the prompt's mode isn't one the MCP's hello listed; the mod should have refused it itself, and shows this code the same way), `busy` (feature `requests`: the player's queue already holds 8 prompts, `19`, *Queueing*) |
 | `queued` | `true`, optional | Feature `requests` (`19`, *Queueing*): not delivered yet, and not refused (no `reason`): the prompt waits in the player's queue and is delivered when the running turn ends, with the context captured when it was sent. Its status line follows (`chat` kind `status`, state `queued`) |
 | `request` | integer | Only when queued: the running request it waits behind |
 | `position` | integer ≥ 1 | Only when queued: its place in the player's queue, 1 is next |
 
 When the mod has no connection at all, it tells the player `no_link` itself.
+
+**Talk-only requests** (decided with the user 2026-11-28 after the first in-game test). A request (not `select`) arriving while nothing is linked, even after `ensureLinked` (no work volume marked, or scoped jobs open), is delivered rather than refused. It opens read-only: in its own mode when that is `ask` or `plan`, otherwise `ask`. So the mode rule refuses edits, drafts and volume changes while the agent answers in words. The event (`unlinkedText`) gives the player's words, says no work volume is marked and the request is talk only in that mode, tells the agent to send the player to the wand (blaze rod, two corners) if they want something built, and gives where they stand and what they look at in world coordinates. Reason: a player should be able to talk to the agent before marking anything.
 
 **`prompt.close`**, mod → MCP, MCP feature `prompt.close` (added within protocol 3)
 

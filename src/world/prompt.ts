@@ -22,7 +22,8 @@ import type { PromptSettings } from "./settings.js";
  * 1b. **The mode gate:** a request in a mode this MCP's hello didn't list is refused
  *    `unsupported_mode` (the mod should have refused it itself; `13`, *Versions and features*), so a
  *    read-only mode is never run as a build. A prompt without `mode` is a `build` request.
- * 2. **The link:** no linked document, refused `no_link`.
+ * 2. **The link:** with no linked document (no work volume marked) the request is delivered talk
+ *    only, held read-only (`onUnlinked`); it was refused `no_link` before 2026-11-28.
  * 3. **A listener:** refused `no_listener` when the MCP client is known not to receive channel
  *    events. Claude Code doesn't say whether a session loaded the server as a channel (the client's
  *    capabilities at initialize don't include it, and notifications aren't acknowledged), so this
@@ -369,7 +370,6 @@ export class InGameRequests implements InGameReplies {
     if (!this.link.bridge.modes.includes(m.mode ?? "build")) return refuse("unsupported_mode");
     if (await this.onTypedChoice(m, refuse)) return;
     if (this.lifecycle.shouldQueue) {
-      if (m.mode !== "select" && this.link.state !== "linked") return refuse("no_link");
       if (!this.opts.listening()) return refuse("no_listener");
       const r = this.lifecycle.enqueue(m);
       if ("reason" in r) return refuse(r.reason);
@@ -390,7 +390,7 @@ export class InGameRequests implements InGameReplies {
     if (m.mode === "select") return this.onSelect(m, result);
     if (this.link.state !== "linked") await this.link.ensureLinked?.();
     const doc = this.link.doc, volumes = this.link.volumes;
-    if (this.link.state !== "linked" || !doc || !volumes) return "no_link";
+    if (this.link.state !== "linked" || !doc || !volumes) return this.onUnlinked(m, result);
     if (!this.opts.listening()) return "no_listener";
     const text = this.remind(requestText(doc, volumes, m));
     this.opts.touch?.();
@@ -450,6 +450,31 @@ export class InGameRequests implements InGameReplies {
     if (q.request !== null) this.resume(q.request, m.player, to ?? this.heldOn(q.request) ?? q.mode ?? "build", q.question);
     this.opts.log?.(`in-game request ${m.id} from ${m.player.name} taken as choice ${n} of ${q.id} (request ${q.request})`);
     return true;
+  }
+
+  /**
+   * A request while no document is linked (no work volume marked yet): delivered as talk only
+   * (decided with the user 2026-11-28 after the first in-game test, replacing the `no_link`
+   * refusal). It opens read-only, in its own mode when that is already read-only and in `ask`
+   * otherwise, so edits, drafts and volume changes are refused by the mode rule while the agent
+   * answers in words. The event says no work volume is marked and how the player marks one.
+   */
+  private async onUnlinked(m: PromptMessage, result: boolean): Promise<PromptRefusal | undefined> {
+    if (!this.opts.listening()) return "no_listener";
+    const asked = modeOf(m);
+    const mode: RequestMode = READ_ONLY_MODES.has(asked) ? asked : "ask";
+    const text = this.remind(unlinkedText(m, mode));
+    try {
+      await this.opts.notify(text, { request: String(m.id), player: m.player.name });
+    } catch (e) {
+      this.opts.log?.(`channel notification failed: ${(e as Error).message}`);
+      return "no_listener";
+    }
+    if (result) this.link.bridge.send({ type: "prompt.result", id: m.id, delivered: true });
+    this.open({ id: m.id, player: m.player, mode, text: m.text });
+    this.lifecycle.delivered({ id: m.id, player: m.player, text: m.text });
+    this.opts.log?.(`in-game ${asked} request ${m.id} from ${m.player.name} delivered talk-only (no work volume)`);
+    return undefined;
   }
 
   /**
@@ -516,6 +541,28 @@ export function selectText(m: PromptMessage, opts: { served: boolean }): string 
         "For terrain, read a starter volume with world_view_read and cut it instead of filling.",
     );
   }
+  out.push(`Answer the player with world_reply (request ${m.id}); pass done: true when finished.`);
+  return out.join(" ");
+}
+
+// -- the talk-only event -------------------------------------------------------------------------
+
+/**
+ * The event of a request sent while no work volume is marked (`onUnlinked`): the player's words,
+ * that nothing is linked so the request is talk only in `mode` (read-only), how the player marks a
+ * work volume, and where they stand, in world coordinates.
+ */
+export function unlinkedText(m: PromptMessage, mode: RequestMode): string {
+  const ctx = m.context;
+  const asked = modeOf(m);
+  const feet = ctx.position.map(Math.floor) as Vec3;
+  const out: string[] = [
+    `In-game ${asked} request from ${m.player.name}: ${JSON.stringify(m.text)}.`,
+    `No work volume is marked, so no document is linked to the world: this request is talk only, held to ${mode} mode. Answer in words; edits, drafts (sandboxes, other documents) and volume changes are refused while it is open.`,
+    "If the player wants something built, tell them to mark a work volume with the wand (a blaze rod: click two corners) and send the request again; it links on its own.",
+    `Standing at world ${pt(feet)} in ${ctx.dimension}, facing ${ctx.facing}.`,
+    ctx.target ? `Looking at ${ctx.target.state} (${ctx.target.face} face) at world ${pt(ctx.target.pos)}.` : "Not looking at a block within reach.",
+  ];
   out.push(`Answer the player with world_reply (request ${m.id}); pass done: true when finished.`);
   return out.join(" ");
 }

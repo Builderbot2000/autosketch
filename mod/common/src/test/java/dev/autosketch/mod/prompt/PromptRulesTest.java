@@ -77,7 +77,7 @@ class PromptRulesTest {
     @Test
     void refusalTextsNameTheReason() {
         assertTrue(ChatRules.resultText(true, null).contains("delivered"));
-        assertTrue(ChatRules.resultText(false, "no_link").contains("no linked world"));
+        assertTrue(ChatRules.resultText(false, "no_link").contains("MCP isn't connected"));
         assertTrue(ChatRules.resultText(false, "not_allowed").contains("world.promptPlayers"));
         assertTrue(ChatRules.resultText(false, "no_listener").contains("no agent session"));
         assertTrue(ChatRules.resultText(false, "something_new").endsWith("something_new"));

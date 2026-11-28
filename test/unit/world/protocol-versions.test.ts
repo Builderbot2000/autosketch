@@ -489,10 +489,10 @@ describe("the mode gate (13, B6, Compatibility)", () => {
     const inGame = new InGameRequests(link, { promptPlayers: [], idleMs: 60_000, activityMs: 0, subscribe: () => () => {}, notify: async () => {}, listening: () => true });
     try {
       expect(await host.playerAsk(HOST, "select here", {}, { mode: "select" })).toEqual({ type: "prompt.result", id: 1, delivered: false, reason: "unsupported_mode" });
-      // A build request passes the gate (and stops at the link here).
-      expect(await host.playerAsk(HOST, "build it", {}, { mode: "build" })).toMatchObject({ reason: "no_link" });
-      // So does a prompt without a mode (a mod without the modes feature).
-      expect(await host.playerAsk(HOST, "build it")).toMatchObject({ reason: "no_link" });
+      // A build request passes the gate (delivered talk only here: nothing is linked).
+      expect(await host.playerAsk(HOST, "build it", {}, { mode: "build" })).toMatchObject({ delivered: true });
+      // So does a prompt without a mode (a mod without the modes feature): queued, not refused.
+      expect(await host.playerAsk(HOST, "build it")).toMatchObject({ queued: true }); // behind the open first request;
     } finally {
       inGame.close();
     }

@@ -207,13 +207,26 @@ describe("delivery (W11)", () => {
     await host.waitFor(() => events.length === 1);
   });
 
-  it("refuses no_link while no document is linked", async () => {
+  it("delivers talk only, held read-only, while no document is linked", async () => {
     const { host, events, session } = await setup();
     host.setVolumes(null); // the player clears the work volume: unlinks
     await host.waitFor(() => link!.state !== "linked");
-    expect(await host.playerAsk(HOST, "hi")).toMatchObject({ delivered: false, reason: "no_link" });
-    expect(events).toHaveLength(0);
+    expect(await host.playerAsk(HOST, "hi")).toMatchObject({ delivered: true });
+    await host.waitFor(() => events.length === 1);
+    expect(events[0]!.content).toContain('In-game build request from Dev: "hi".');
+    expect(events[0]!.content).toContain("No work volume is marked");
+    expect(events[0]!.content).toContain("talk only, held to ask mode");
+    expect(events[0]!.content).toContain("blaze rod");
     expect(session.doc?.selections.has("target") ?? false).toBe(false);
+  });
+
+  it("keeps a read-only mode when delivering talk only", async () => {
+    const { host, events } = await setup();
+    host.setVolumes(null);
+    await host.waitFor(() => link!.state !== "linked");
+    expect(await host.playerAsk(HOST, "what fits here?", {}, { mode: "plan" })).toMatchObject({ delivered: true });
+    await host.waitFor(() => events.length === 1);
+    expect(events[0]!.content).toContain("held to plan mode");
   });
 
   it("links on the request with automatic linking, even over another open document", async () => {

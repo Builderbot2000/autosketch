@@ -66,7 +66,7 @@ public final class ChatRules {
         if (delivered) return "Autosketch: request delivered to the agent";
         if (reason == null) return "Autosketch: request not delivered";
         return switch (reason) {
-            case "no_link" -> "Autosketch: not delivered: no linked world document (set a work volume and link it from the agent)";
+            case "no_link" -> "Autosketch: not delivered: the Autosketch MCP isn't connected (/autosketch status)";
             case "not_allowed" -> "Autosketch: not delivered: you are not on the agent's allowed players (world.promptPlayers)";
             case "no_listener" -> "Autosketch: not delivered: no agent session is listening";
             case "busy" -> "Autosketch: not delivered: your queue is full (" + dev.autosketch.mod.protocol.RequestMessages.QUEUE_MAX + " prompts; /autosketch queue)";

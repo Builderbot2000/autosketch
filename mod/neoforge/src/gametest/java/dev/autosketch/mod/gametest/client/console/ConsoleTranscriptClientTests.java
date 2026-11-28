@@ -332,6 +332,7 @@ public final class ConsoleTranscriptClientTests {
         s.step("the agent asks q9: its text, two tagged choices, the closing line", () -> {
             me[0] = s.player().getUUID();
             picks[0] = uiRequests(s, "choices.pick").size();
+            relay(s, RequestGameTests.status(21L, me[0], "done", 2, null));
             chat(s, new Messages.Chat(21L, me[0], Messages.Chat.REPLY, List.of("Which tower should I keep?"), null));
             for (int i = 0; i < 2; i++) {
                 JsonObject args = new JsonObject();
@@ -373,6 +374,14 @@ public final class ConsoleTranscriptClientTests {
             List<ConsoleEntries.Question> qs = entries(ConsoleEntries.Question.class);
             check(qs.size() == 1 && qs.get(0).plain().equals("✔ [2] the south tower"), "transcript " + plains());
             check(!model().question() && ConsoleTranscript.openQuestion() == null, "still a question");
+            return true;
+        }, 100);
+        s.step("the answer resumes request 21: working again", () -> relay(s, RequestGameTests.status(21L, me[0], "working", 0, null)));
+        s.waitUntil("its row moves to the end, under the answer, and the spinner turns", () -> {
+            List<ConsoleEntry> t = model().transcript();
+            check(t.get(t.size() - 1) instanceof ConsoleEntries.Request r && r.plain().contains("Working"), "transcript " + plains());
+            check(entries(ConsoleEntries.Request.class).size() == 1, "one row for request 21: " + plains());
+            check(model().working(), "not working");
             return true;
         }, 100);
         s.step("nothing in chat", () -> chatStaysEmpty(s, "Which tower", "north tower", "south tower", "own answer"));

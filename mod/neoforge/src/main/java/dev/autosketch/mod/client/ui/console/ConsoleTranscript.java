@@ -117,13 +117,23 @@ public final class ConsoleTranscript {
         status(s, List.of());
     }
 
-    /** A request's status with its buttons' action numbers (19, *Status line*: {@code actionIds}), which make them clickable. */
+    /**
+     * A request's status with its buttons' action numbers (19, *Status line*: {@code actionIds}), which make them clickable.
+     * A request that had ended and works again (an answered question resumes it, `prompt.ts` {@code resume}) moves its row
+     * to the end, under the question and the answer, so the player sees it working where they are reading.
+     */
     public static void status(Status s, List<Long> actionIds) {
         Row r = ROWS.computeIfAbsent(s.request(), k -> new Row());
+        boolean resumed = r.status != null && !live(r.status) && live(s);
         r.status = s;
         r.actionIds = List.copyOf(actionIds);
-        show(s.request(), r);
+        if (resumed) model().moveToEnd(ConsoleEntries.Request.key(s.request()), entry(s.request(), r));
+        else show(s.request(), r);
         recount();
+    }
+
+    private static boolean live(Status s) {
+        return s.state().equals("working") || s.state().equals("stopping");
     }
 
     /** Any chat but a status line: activity into its row, a reply, or a question's part. */
@@ -326,7 +336,11 @@ public final class ConsoleTranscript {
     // ── helpers ───────────────────────────────────────────────────────────────────────────────
 
     private static void show(long request, Row r) {
-        model().update(ConsoleEntries.Request.key(request), new ConsoleEntries.Request(request, r.status, r.actionIds, r.activity, model().detail()));
+        model().update(ConsoleEntries.Request.key(request), entry(request, r));
+    }
+
+    private static ConsoleEntries.Request entry(long request, Row r) {
+        return new ConsoleEntries.Request(request, r.status, r.actionIds, r.activity, model().detail());
     }
 
     private static void put(ConsoleEntries.Question q) {

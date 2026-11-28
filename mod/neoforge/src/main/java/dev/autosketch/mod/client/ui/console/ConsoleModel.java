@@ -160,6 +160,16 @@ public final class ConsoleModel {
         add(e);
     }
 
+    /** Removes the latest entry with {@code key}, if any, and adds {@code e} at the end (a row that is live again moves under what came since). */
+    public void moveToEnd(String key, ConsoleEntry e) {
+        for (int i = transcript.size() - 1; i >= 0; i--)
+            if (key.equals(transcript.get(i).key())) {
+                transcript.remove(i);
+                break;
+            }
+        add(e);
+    }
+
     /** Clears the transcript (leaving the world; C3's {@code /cls} clears the view). */
     public void clearTranscript() {
         transcript.clear();

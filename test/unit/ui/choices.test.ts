@@ -327,12 +327,29 @@ describe("choices.pick and typed numbers (18, piece 7)", () => {
     expect(replies(host)[2]!.lines).toEqual(["[2] Change it"]);
     const before = events.length;
     expect(ok(await host.playerClick(HOST, replies(host)[1]!))).toEqual({ request: 1 });
-    expect(events.slice(before)[0]!.content).toBe('Choice answer from Dev (request 1) to "Plan ready.": [1] "Go ahead". The player\'s answer switched request 1 to build mode.');
+    expect(events.slice(before)[0]!.content).toBe('Choice answer from Dev (request 1) to "Plan ready.": [1] "Go ahead". The player\'s answer switched request 1 to build mode. Build mode: you may edit the linked document.');
     expect(inGame!.heldRequest).toBeUndefined();
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
     // 21, *Part A*: the fold names the mode and the player, so the mod sets that player's setting too.
     expect(host.folds).toEqual([{ type: "choices.answered", question: "q1", index: 0, mode: "build", player: HOST.uuid }]);
     expect((await call("clear", clear)).isError).toBeFalsy();
+  });
+
+  it("offers escalation from ask to select (any mode, 2026-11-28): the pick holds select and tells the agent what it now allows", async () => {
+    const { host, call, events } = await setup();
+    await host.playerAsk(HOST, "what is this?", {}, { mode: "ask" });
+    await host.waitFor(() => inGame!.current?.id === 1);
+    const r = await call("world_reply", { lines: ["That's the old tower; set the volumes on it?"], choices: [{ text: "Set the volumes", mode: "select" }, "No"] });
+    expect(r.text).toContain("picking [1] → select switches the request's mode");
+    await host.waitFor(() => replies(host).length === 4);
+    expect(replies(host)[1]!.lines).toEqual(["[1] Set the volumes (switches to select)"]);
+    const before = events.length;
+    expect(ok(await host.playerClick(HOST, replies(host)[1]!))).toEqual({ request: 1 });
+    const told = events.slice(before)[0]!.content;
+    expect(told).toContain("The player's answer switched request 1 to select mode. Select mode: find what the player means");
+    expect(told).toContain("Reads reach the chunks around where the player stood when they picked");
+    expect(inGame!.heldRequest).toMatchObject({ id: 1, mode: "select" });
+    expect(host.folds).toEqual([{ type: "choices.answered", question: "q1", index: 0, mode: "select", player: HOST.uuid }]);
   });
 
   it("switches the mode on a typed number too, and a choice without a mode leaves it", async () => {

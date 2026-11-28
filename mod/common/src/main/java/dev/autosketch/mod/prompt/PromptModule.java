@@ -164,7 +164,8 @@ public final class PromptModule {
      * the read-only hold*): the player who took it gets that mode as their setting too, confirmed on
      * the action bar as {@code /autosketch mode} is. The MCP names the mode and the player only after
      * its own checks passed (the pick was the request's player's, the mode is one the mod lists). An
-     * answer without a mode, or a player no longer online, changes nothing. Returns whether the
+     * answer without a mode, or a player no longer online, changes nothing. A switch to {@code select}
+     * also fixes the select read grant at the player's position. Returns whether the
      * setting is now the choice's mode.
      */
     public static boolean choiceSwitch(dev.autosketch.mod.protocol.Messages.ChoicesAnswered a, net.minecraft.server.MinecraftServer server) {
@@ -175,6 +176,8 @@ public final class PromptModule {
         boolean changed = PlayerModes.get(p) != m;
         PlayerModes.Result r = PlayerModes.set(p, m, Autosketch.bridge());
         if (r.ok() && changed) confirm(p, r.mode());
+        // A switch to select (any mode may escalate, 2026-11-28): the select tools read within the grant, fixed where the player stands as they pick.
+        if (r.ok() && m == RequestMode.SELECT) InGamePrompts.grantSelect(p);
         return r.ok();
     }
 

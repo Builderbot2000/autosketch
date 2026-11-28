@@ -22,8 +22,9 @@ import org.joml.Matrix4f;
  * strength where they're in view; labels as camera-facing text, also through blocks. A steady fill
  * (18, piece 8) draws its faces through blocks as pulses do but at its constant alpha, and its edges
  * as outlines are drawn, both exactly as sent. The player's own volumes (op 4) draw as job outlines do,
- * with wider lines and no fog, so they read from far off; the canvas among them faint, and its chunk
- * grid as plain lines on the ground (19). Version
+ * with wider lines and no fog, so they read from far off, and with translucent shaded faces where in
+ * view (thin edges alone were hard to see, 2026-11-28); the canvas among them faint and unshaded, and
+ * its chunk grid as plain lines on the ground (19). Version
  * sensitive: render types, {@code RenderLevelStageEvent} and {@code Font.drawInBatch} are where a port
  * to another Minecraft version looks first (1.21 changed vertex building to {@code addVertex}/
  * {@code setColor}/{@code setNormal}).
@@ -41,6 +42,8 @@ public final class OverlayRenderer {
     static final double VOLUME_WIDTH = 4.0;
     /** The canvas's strength against its mode's other boxes (19: a faint box). */
     static final float FAINT = 0.35f;
+    /** Alpha of the player's own volume faces (not the canvas's): a tint that shows the box's extent without hiding the blocks in it. */
+    static final float VOLUME_FACE_ALPHA = 0.14f;
     /** Alpha of the canvas's chunk grid, drawn where it is in view only (it lies on the ground). */
     static final float GRID_ALPHA = 0.5f;
 
@@ -136,6 +139,16 @@ public final class OverlayRenderer {
                         .setCullState(NO_CULL)
                         .createCompositeState(false));
 
+        /** The player's own volume faces: depth tested (a tint through walls would cover the screen), no depth write, both sides. */
+        static final RenderType QUADS = create("autosketch_overlay_quads", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 1536, false, true,
+                CompositeState.builder()
+                        .setShaderState(POSITION_COLOR_SHADER)
+                        .setLayeringState(VIEW_OFFSET_Z_LAYERING)
+                        .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                        .setWriteMaskState(COLOR_WRITE)
+                        .setCullState(NO_CULL)
+                        .createCompositeState(false));
+
         static final RenderType XRAY_QUADS = create("autosketch_overlay_xray_quads", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 1536, false, true,
                 CompositeState.builder()
                         .setShaderState(POSITION_COLOR_SHADER)
@@ -170,6 +183,11 @@ public final class OverlayRenderer {
             for (DrawList.Steady f : list.fills())
                 for (int[] e : f.edges()) line(lines, m, e[0], e[1], e[2], e[3], e[4], e[5], f.colour(), alpha);
             buffers.endBatch(type);
+        }
+        if (list.volumes().stream().anyMatch(v -> !v.faint())) {
+            VertexConsumer shade = buffers.getBuffer(Types.QUADS);
+            for (DrawList.Volume v : list.volumes()) if (!v.faint()) faces(shade, m, v.box(), 0.005, v.colour(), VOLUME_FACE_ALPHA);
+            buffers.endBatch(Types.QUADS);
         }
         for (int pass = 0; pass < 2 && !list.volumes().isEmpty(); pass++) {
             RenderType type = pass == 0 ? Types.WIDE_XRAY_LINES : Types.WIDE_LINES;

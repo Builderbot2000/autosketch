@@ -7,7 +7,7 @@ import { refusal } from "../scope/scopes.js";
 import { ActivityStream, type OpenRequest } from "./chat-stream.js";
 import { PATCH_DROP, RequestLifecycle, type ControlAnswer, type RequestLifecycleOptions } from "./requests.js";
 import type { LinkVolumes, WorldLink } from "./link.js";
-import { MODE_ALLOWS, modeOf, READ_ONLY_MODES, RequestModeRule, type ModeRequest } from "./modes.js";
+import { MODE_ALLOWS, modeOf, READ_ONLY_MODES, RequestModeRule, switchedLine, type ModeRequest } from "./modes.js";
 import { SELECT_CHUNKS, type ChatAction, type GameContext, type ModHello, type PlayerRef, type PromptClose, type PromptMessage, type PromptRefusal, type RequestControl, type RequestMode, type WireBox } from "./protocol/messages.js";
 import { brushInCanvas, setVolumes, type ContextArg, type VolumesFrame } from "./set-volumes.js";
 import type { PromptSettings } from "./settings.js";
@@ -54,7 +54,7 @@ export const CHANNEL_CAPABILITY = "claude/channel";
 /** Appended to the server instructions when the channel is declared (Claude Code recommends saying what events mean and how to answer). */
 export const CHANNEL_INSTRUCTIONS =
   'In-game requests from the linked Minecraft world arrive as <channel source="autosketch" request="…" player="…">: the player\'s words, the work volume, and handles for what they point at ' +
-  '(selections "focus" and "target", camera "player"). The request names its mode (ask, plan, select or build), and edits the mode doesn\'t allow are refused while it is open. Do the work on the linked document as usual, and answer the player with world_reply (done: true when finished); they only see what you send through it.';
+  '(selections "focus" and "target", camera "player"). The request names its mode (ask, plan, select or build), and edits the mode doesn\'t allow are refused while it is open. In any mode you may ask for more with a world_reply choice that carries a mode (e.g. {text: "Go ahead", mode: "build"}); only the player\'s pick switches the request. Do the work on the linked document as usual, and answer the player with world_reply (done: true when finished); they only see what you send through it.';
 
 /** Answers to in-game requests, as the `world_reply` tool reaches them (through `Session.inGame`). */
 export interface InGameReplies {
@@ -315,7 +315,8 @@ export class InGameRequests implements InGameReplies {
     // A choice that switches the mode (`18`, piece 7, *Mode switch*): checked before anything is sent.
     if (a.switchMode && a.mode) this.checkSwitch(id, a.mode, a.player);
     if (a.switchMode && a.mode && open) this.switchMode(id!, a.mode);
-    await this.opts.notify(this.remind(a.text), { ...(id !== null ? { request: String(id) } : {}), player: a.player.name });
+    const told = a.switchMode && a.mode ? `${a.text} ${switchedLine(a.mode)}` : a.text;
+    await this.opts.notify(this.remind(told), { ...(id !== null ? { request: String(id) } : {}), player: a.player.name });
     if (a.choice) this.foldChoices(a.choice.id, a.choice.index, a.switchMode && a.mode ? { mode: a.mode, player: a.player } : undefined);
     if (id === null) return;
     this.resume(id, a.player, a.mode ?? this.heldOn(id) ?? "build", a.question);
@@ -437,7 +438,7 @@ export class InGameRequests implements InGameReplies {
     }
     q.answered = true;
     try {
-      await this.opts.notify(this.remind(choiceText(m.player.name, q, n - 1)), { request: String(q.request), player: m.player.name });
+      await this.opts.notify(this.remind(choiceText(m.player.name, q, n - 1) + (to ? ` ${switchedLine(to)}` : "")), { request: String(q.request), player: m.player.name });
     } catch (e) {
       q.answered = false;
       this.opts.log?.(`channel notification failed: ${(e as Error).message}`);

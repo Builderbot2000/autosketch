@@ -548,6 +548,16 @@ public final class PromptGameTests {
                 helper.assertTrue(PromptModule.choiceSwitch(a, server), "the switch is taken");
                 helper.assertTrue(PlayerModes.get(player) == RequestMode.BUILD, "the setting follows the pick: " + PlayerModes.get(player));
                 helper.assertTrue(out.barOf(player).getLast().equals(RequestMode.BUILD.line()), "confirmed: " + out.barOf(player));
+                // Escalation to select (2026-11-28): the pick also fixes the select read grant where the player stands.
+                java.util.List<net.minecraft.core.BlockPos> grants = new java.util.ArrayList<>();
+                var prev = InGamePrompts.setSelectGrant((dim, pos) -> grants.add(pos));
+                try {
+                    helper.assertTrue(PromptModule.choiceSwitch(new Messages.ChoicesAnswered("q4", 0, "select", player.getUUID()), server), "the select switch is taken");
+                    helper.assertTrue(PlayerModes.get(player) == RequestMode.SELECT, "the setting is select: " + PlayerModes.get(player));
+                    helper.assertTrue(grants.equals(java.util.List.of(net.minecraft.core.BlockPos.containing(player.position()))), "granted at the player: " + grants);
+                } finally {
+                    InGamePrompts.setSelectGrant(prev);
+                }
             } catch (dev.autosketch.mod.protocol.ProtocolException e) {
                 throw new RuntimeException(e);
             }

@@ -14,10 +14,12 @@ export const MAX_CHOICES = 9;
 
 /**
  * The modes a choice may switch its request to when the player takes it (`18`, piece 7, *Mode
- * switch*): a plan's "Go ahead" can grant build. Not `select`, whose read grant the mod fixes as the
- * request goes out.
+ * switch*): a plan's "Go ahead" can grant build. Any request mode, offered from any mode (permission
+ * escalation is open to the agent everywhere; only the player's pick grants it, decided with the user
+ * 2026-11-28). A switch to `select` makes the mod fix its read grant where the player stands as it
+ * takes the pick (`PromptModule.choiceSwitch`).
  */
-export const SWITCH_MODES = ["ask", "plan", "build"] as const;
+export const SWITCH_MODES = ["ask", "plan", "select", "build"] as const;
 export type SwitchMode = (typeof SWITCH_MODES)[number];
 
 export interface ChoiceQuestion {

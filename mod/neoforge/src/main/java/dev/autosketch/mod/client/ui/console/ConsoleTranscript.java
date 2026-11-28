@@ -57,6 +57,8 @@ public final class ConsoleTranscript {
     /** What a request row holds: its latest status and its activity. */
     private static final class Row {
         @Nullable Status status;
+        /** The server half's {@code /autosketch action} number for each of the status's buttons. */
+        List<Long> actionIds = List.of();
         final List<String> activity = new ArrayList<>();
     }
 
@@ -101,7 +103,7 @@ public final class ConsoleTranscript {
 
     static void onChat(Frame f, Record m) {
         if (!active()) return;
-        if (m instanceof Status s) status(s);
+        if (m instanceof Status s) status(s, dev.autosketch.mod.client.ui.chat.StatusLineClient.actionIds(f));
         else if (m instanceof Messages.Chat c) chat(c, actionId(f));
     }
 
@@ -112,8 +114,14 @@ public final class ConsoleTranscript {
 
     /** A request's status: its row in place, then the spinner, queue badge and queued prompts. */
     public static void status(Status s) {
+        status(s, List.of());
+    }
+
+    /** A request's status with its buttons' action numbers (19, *Status line*: {@code actionIds}), which make them clickable. */
+    public static void status(Status s, List<Long> actionIds) {
         Row r = ROWS.computeIfAbsent(s.request(), k -> new Row());
         r.status = s;
+        r.actionIds = List.copyOf(actionIds);
         show(s.request(), r);
         recount();
     }
@@ -318,7 +326,7 @@ public final class ConsoleTranscript {
     // ── helpers ───────────────────────────────────────────────────────────────────────────────
 
     private static void show(long request, Row r) {
-        model().update(ConsoleEntries.Request.key(request), new ConsoleEntries.Request(request, r.status, r.activity, model().detail()));
+        model().update(ConsoleEntries.Request.key(request), new ConsoleEntries.Request(request, r.status, r.actionIds, r.activity, model().detail()));
     }
 
     private static void put(ConsoleEntries.Question q) {

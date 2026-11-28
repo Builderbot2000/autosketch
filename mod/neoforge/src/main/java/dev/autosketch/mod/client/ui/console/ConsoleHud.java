@@ -319,7 +319,7 @@ public final class ConsoleHud {
 
     /**
      * What a click at a GUI position on the focused panel's transcript does, or null: the row there
-     * asks its entry ({@link ConsoleEntry#click(Font, int, int)}).
+     * asks its entry ({@link ConsoleEntry#click(Font, int, int, int)}, with the x within the row).
      */
     public static @Nullable Runnable clickAt(Font font, int mx, int my) {
         int[] r = lastRows;
@@ -328,7 +328,19 @@ public final class ConsoleHud {
         if (i >= r[4]) return null;
         int at = r[3] + i;
         if (at < 0 || at >= rowEntries.size()) return null;
-        return rowEntries.get(at).click(font, r[5], rowIndex[at]);
+        return rowEntries.get(at).click(font, r[5], rowIndex[at], mx - r[0]);
+    }
+
+    /** The GUI position {@code x} pixels into transcript row {@code row} of entry {@code e} as last drawn focused, or null when not in view (tests click a button). */
+    public static int @Nullable [] rowPosition(ConsoleEntry e, int row, int x) {
+        int[] p = rowPosition(e, row);
+        return p == null ? null : new int[] {lastRows[0] + x, p[1]};
+    }
+
+    /** The text width the focused panel wrapped its transcript to last, or 0 before it drew. */
+    public static int rowWidth() {
+        int[] r = lastRows;
+        return r == null ? 0 : r[5];
     }
 
     /** The GUI position of transcript row {@code row} (an index into the rows of entry {@code e}) as last drawn focused, or null when not in view (tests click it). */

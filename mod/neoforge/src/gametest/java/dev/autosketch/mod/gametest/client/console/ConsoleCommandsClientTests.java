@@ -10,6 +10,7 @@ import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClient
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.model;
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.plains;
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.prompts;
+import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.relay;
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.screen;
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.start;
 import static dev.autosketch.mod.gametest.client.console.ConsoleTranscriptClientTests.type;
@@ -26,6 +27,7 @@ import dev.autosketch.mod.client.ui.console.ConsoleHud;
 import dev.autosketch.mod.client.ui.console.ConsoleScreen;
 import dev.autosketch.mod.gametest.client.ClientTest;
 import dev.autosketch.mod.gametest.client.ClientTestSuite;
+import dev.autosketch.mod.gametest.RequestGameTests;
 import dev.autosketch.mod.prompt.PlayerModes;
 import dev.autosketch.mod.prompt.RequestMode;
 import dev.autosketch.mod.protocol.Messages;
@@ -40,7 +42,8 @@ import org.lwjgl.glfw.GLFW;
  * in the transcript and not in chat ({@code /mode build} changing the footer, C3's *Done when*);
  * completion from the server's command tree ({@code /mo} → {@code /mode}, then its argument, asked
  * of the server); {@code /tp} refused and not run; {@code /help} and {@code /cls}; {@code /status}
- * with a key conflict; the locked states; and clickable reply and choice lines.
+ * with a key conflict; the locked states; clickable reply and choice lines; and a status row's
+ * buttons, clickable on their own span.
  */
 public final class ConsoleCommandsClientTests {
     private ConsoleCommandsClientTests() {}
@@ -292,6 +295,98 @@ public final class ConsoleCommandsClientTests {
         s.step("Esc; chat empty", () -> {
             key(GLFW.GLFW_KEY_ESCAPE, 0);
             chatStaysEmpty(s, "candidates", "open them", "tear it down");
+        });
+        end(s);
+    }
+
+    static ConsoleEntries.@org.jetbrains.annotations.Nullable Request row(long request) {
+        return entries(ConsoleEntries.Request.class).stream().filter(r -> r.request() == request).findFirst().orElse(null);
+    }
+
+    /** Clicks the middle of a request row's button; fails when the row offers no clickable such button or it isn't in view. */
+    static void clickButton(ClientTestSuite s, long request, String label) {
+        ConsoleEntries.Request r = row(request);
+        check(r != null, "no row for " + request);
+        int[] b = r.button(s.mc().font, ConsoleHud.rowWidth(), label);
+        check(b != null, "no [" + label + "] on " + r.plain());
+        int[] at = ConsoleHud.rowPosition(r, b[0], b[1]);
+        check(at != null, "[" + label + "] not in view");
+        check(screen().mouseClicked(at[0], at[1], 0), "the click on [" + label + "] wasn't taken");
+    }
+
+    static void sentOnce(ClientTestSuite s, String kind, int before, long request) {
+        List<JsonObject> rs = uiRequests(s, kind);
+        check(rs.size() == before + 1, rs.size() + " " + kind + ", expected " + (before + 1));
+        check(rs.get(rs.size() - 1).getAsJsonObject("args").toString().equals("{\"request\":" + request + "}"), kind + " " + rs.get(rs.size() - 1));
+    }
+
+    /**
+     * A status row's buttons are clickable while focused, each sending its own {@code ui.request} as
+     * the chat button does (through {@code /autosketch action <n>}): a working row's [Stop], a queued
+     * row's [Cancel], a stopped row's [Undo request]; a click elsewhere on the row does nothing, and a
+     * row shows only the buttons its state offers.
+     */
+    @ClientTest("console")
+    public static void statusRowButtonsWhileFocused(ClientTestSuite s) {
+        long working = 7301, queued = 7302;
+        UUID[] me = new UUID[1];
+        int[] before = new int[3];
+        start(s, RequestMode.BUILD);
+        s.step("a request working, another queued", () -> {
+            me[0] = s.player().getUUID();
+            before[0] = uiRequests(s, "request.stop").size();
+            before[1] = uiRequests(s, "queue.cancel").size();
+            before[2] = uiRequests(s, "request.undo").size();
+            relay(s, RequestGameTests.status(working, me[0], "working", 3, null));
+            relay(s, RequestGameTests.status(queued, me[0], "queued", 0, 1));
+        });
+        s.waitUntil("both rows", () -> row(working) != null && row(queued) != null && row(queued).plain().contains("[Cancel]"), 100);
+        s.step("focus", () -> ConsoleClient.focus());
+        s.waitFrames("focused frames", 3);
+        s.step("the buttons each row offers; a click beside [Stop] does nothing", () -> {
+            var font = s.mc().font;
+            int w = ConsoleHud.rowWidth();
+            check(w > 0, "the panel hasn't drawn");
+            ConsoleEntries.Request r = row(working), q = row(queued);
+            check(r.button(font, w, "Stop") != null && r.button(font, w, "Cancel") == null && r.button(font, w, "Undo request") == null, "working row " + r.plain());
+            check(q.button(font, w, "Send now") != null && q.button(font, w, "Cancel") != null && q.button(font, w, "Stop") == null, "queued row " + q.plain());
+            int[] stop = r.button(font, w, "Stop");
+            int[] text = ConsoleHud.rowPosition(r, 0, 4), beside = ConsoleHud.rowPosition(r, stop[0], stop[1] - font.width("[Stop]") / 2 - 4);
+            check(text != null && beside != null, "row not in view");
+            check(ConsoleHud.clickAt(font, text[0], text[1]) == null, "the row's text is clickable");
+            check(ConsoleHud.clickAt(font, beside[0], beside[1]) == null, "the gap before [Stop] is clickable");
+            check(!screen().mouseClicked(text[0], text[1], 0), "a click on the row's text was taken");
+        });
+        s.waitFrames("nothing sent for the stray click", 10);
+        s.step("click [Stop]", () -> {
+            check(uiRequests(s, "request.stop").size() == before[0], "the stray click sent request.stop");
+            clickButton(s, working, "Stop");
+        });
+        s.waitUntil("request.stop {request} reaches the MCP", () -> {
+            sentOnce(s, "request.stop", before[0], working);
+            return true;
+        }, 200);
+        s.step("click the queued row's [Cancel]", () -> clickButton(s, queued, "Cancel"));
+        s.waitUntil("queue.cancel {request} reaches the MCP", () -> {
+            sentOnce(s, "queue.cancel", before[1], queued);
+            return true;
+        }, 200);
+        s.step("the request stopped", () -> relay(s, RequestGameTests.status(working, me[0], "stopped", 4, null)));
+        s.waitUntil("the stopped row offers [Undo request], not [Stop]", () -> {
+            ConsoleEntries.Request r = row(working);
+            int w = ConsoleHud.rowWidth();
+            return r != null && r.button(s.mc().font, w, "Undo request") != null && r.button(s.mc().font, w, "Stop") == null;
+        }, 100);
+        s.waitFrames("drawn", 3);
+        s.step("click [Undo request]", () -> clickButton(s, working, "Undo request"));
+        s.waitUntil("request.undo {request} reaches the MCP; no further stop", () -> {
+            sentOnce(s, "request.undo", before[2], working);
+            check(uiRequests(s, "request.stop").size() == before[0] + 1, "request.stop sent again");
+            return true;
+        }, 200);
+        s.step("Esc; chat empty", () -> {
+            key(GLFW.GLFW_KEY_ESCAPE, 0);
+            chatStaysEmpty(s, "Working", "Queued", "Stopped");
         });
         end(s);
     }

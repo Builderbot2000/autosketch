@@ -84,7 +84,7 @@ This replaces `13`'s B6 rule ("a read-only request holds its mode until `/autosk
 |---|---|---|
 | `'` (default, `console_focus`) | in game | Focuses the console, expanding it if it was collapsed. |
 | Shift+`'` (default, `console_toggle`) | in game | Expands or collapses the console without focusing it. |
-| Enter | focused | Sends the prompt in the current mode, or runs the slash command, then leaves focus (as chat closes after sending). A prompt sent while a request runs is queued (`19`, *Queueing*). Empty input: leaves focus. |
+| Enter | focused | Sends the prompt in the current mode, or runs the slash command, then leaves focus (as chat closes after sending). After a sent prompt the panel stays expanded, even if it was collapsed before focusing, so the player watches the reply (changed with the user 2026-11-28 after the first in-game test). A prompt sent while a request runs is queued (`19`, *Queueing*). Empty input: does nothing (changed with the user 2026-11-28; Esc leaves). |
 | Shift+Enter | focused | New line. |
 | Shift+Tab | focused | Cycles the mode through the ones the MCP's hello lists: build → ask → plan → select → build. This sets the player's setting. |
 | ↑ / ↓ | focused | On the first or last line of the input: earlier and later prompts from this session (client memory, at most 50). Otherwise moves the cursor. While a question is open: moves between its choices (*Questions*). |

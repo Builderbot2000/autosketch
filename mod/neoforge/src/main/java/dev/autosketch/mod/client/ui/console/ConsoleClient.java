@@ -99,7 +99,7 @@ public final class ConsoleClient {
         mc.setScreen(new ConsoleScreen());
     }
 
-    /** Leaves focus (Esc, or Enter after sending): back to the expansion the console had. */
+    /** Leaves focus (Esc, or Enter after sending): back to the expansion the console had (expanded after a sent prompt). */
     public static void unfocus() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof ConsoleScreen) mc.setScreen(null);
@@ -108,9 +108,10 @@ public final class ConsoleClient {
 
     /**
      * Enter: with an open question, an empty input and a choice selected, answers with it; an empty
-     * input leaves focus; a line starting with {@code /} runs as a slash command ({@link ConsoleCommands})
+     * input does nothing; a line starting with {@code /} runs as a slash command ({@link ConsoleCommands})
      * and keeps focus;
-     * otherwise the text is sent (a typed answer is a prompt like any other) and kept in the history.
+     * otherwise the text is sent (a typed answer is a prompt like any other), kept in the history, and
+     * the panel stays expanded after focus leaves, so the reply is in view.
      * In the locked states (no MCP, or one too old: 21, *Slash commands*) a prompt isn't sent: the
      * draft stays, focus stays, and a line says why, as the footer does.
      */
@@ -120,11 +121,8 @@ public final class ConsoleClient {
             if (!ConsoleSettings.bool(ConsoleSettings.KEEP_FOCUS)) unfocus();
             return;
         }
-        if (MODEL.input().text().isBlank()) {
-            MODEL.input().clear();
-            unfocus();
-            return;
-        }
+        // Nothing typed: Enter does nothing (focus stays; Esc leaves).
+        if (MODEL.input().text().isBlank()) return;
         if (ConsoleCommands.isCommand(MODEL.input().text())) {
             String line = MODEL.take();
             ConsoleCommands.clear();
@@ -138,6 +136,8 @@ public final class ConsoleClient {
         }
         String text = MODEL.take();
         ConsoleTranscript.prompt(text);
+        // A sent prompt leaves the panel expanded, so the player watches the reply come in (21, *Keys*).
+        MODEL.setExpanded(true);
         if (!ConsoleSettings.bool(ConsoleSettings.KEEP_FOCUS)) unfocus();
     }
 

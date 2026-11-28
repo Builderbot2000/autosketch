@@ -223,8 +223,10 @@ public final class ConsoleTranscriptClientTests {
             check(!model().working(), "still working");
             return true;
         }, 100);
-        s.step("the reply, while collapsed", () -> chat(s, new Messages.Chat(REQ, me[0], Messages.Chat.REPLY,
-                List.of("The tower stands **24 blocks** tall.\n\n- stone bricks\n- a `slab` roof"), null)));
+        s.step("the reply, while collapsed (a sent prompt left the panel expanded)", () -> {
+            model().setExpanded(false);
+            chat(s, new Messages.Chat(REQ, me[0], Messages.Chat.REPLY, List.of("The tower stands **24 blocks** tall.\n\n- stone bricks\n- a `slab` roof"), null));
+        });
         s.waitUntil("one reply entry, Agent once, the formats parsed; the dot and the peek", () -> {
             List<ConsoleEntries.Reply> rs = entries(ConsoleEntries.Reply.class);
             check(rs.size() == 1, "replies " + plains());

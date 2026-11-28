@@ -176,17 +176,17 @@ public final class ConsoleClientTests {
             ConsoleClient.focus();
             type("first");
             key(GLFW.GLFW_KEY_ENTER, 0);
-            check(s.mc().screen == null && model().state() == ConsoleModel.State.COLLAPSED, "Enter left focus");
+            check(s.mc().screen == null && model().state() == ConsoleModel.State.EXPANDED, "Enter left focus, the panel expanded to watch the reply");
             ConsoleClient.focus();
             type("second");
             key(GLFW.GLFW_KEY_ENTER, 0);
             check(model().history().equals(List.of("first", "second")), "history " + model().history());
             check(model().transcript().stream().anyMatch(e -> e.plain().startsWith("[build] second")), "the prompt in the transcript");
         });
-        s.step("Enter on an empty input leaves focus", () -> {
+        s.step("Enter on an empty input does nothing", () -> {
             ConsoleClient.focus();
             key(GLFW.GLFW_KEY_ENTER, 0);
-            check(s.mc().screen == null && model().history().size() == 2, "empty Enter: no prompt, focus left");
+            check(s.mc().screen instanceof ConsoleScreen && model().history().size() == 2, "empty Enter: no prompt, focus kept");
         });
         s.step("a two-line draft: ↑ moves the cursor first, then reaches the history", () -> {
             ConsoleClient.focus();

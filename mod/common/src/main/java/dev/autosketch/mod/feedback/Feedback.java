@@ -83,15 +83,24 @@ public final class Feedback {
 
     /** A notice: to one player, or (player null) to every op with notices on. Respects the player's notices setting. */
     public void notice(MinecraftServer server, @Nullable UUID player, String text) {
+        notice(server, player, text, p -> false);
+    }
+
+    /**
+     * As {@link #notice(MinecraftServer, UUID, String)}, but a player for whom {@code relayed} returns
+     * true got it some other way (the MCP's {@code notice} relayed to a console client, 21, *Output
+     * routing*) and sees nothing on the action bar.
+     */
+    public void notice(MinecraftServer server, @Nullable UUID player, String text, java.util.function.Predicate<ServerPlayer> relayed) {
         Component c = Component.literal(text);
         if (player != null) {
             // A notice to one player answers something they did (/autosketch done), so it shows whatever their notices setting.
             ServerPlayer p = server.getPlayerList().getPlayer(player);
-            if (p != null) actionBar(p, c);
+            if (p != null && !relayed.test(p)) actionBar(p, c);
             return;
         }
         for (ServerPlayer p : server.getPlayerList().getPlayers())
-            if (p.hasPermissions(CommandExtension.OP_LEVEL) && noticesOn(p)) actionBar(p, c);
+            if (p.hasPermissions(CommandExtension.OP_LEVEL) && noticesOn(p) && !relayed.test(p)) actionBar(p, c);
     }
 
     /** End of every server tick. */

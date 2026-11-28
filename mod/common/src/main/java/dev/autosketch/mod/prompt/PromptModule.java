@@ -119,7 +119,8 @@ public final class PromptModule {
      * {@code /autosketch mode [ask|plan|select|build]} (21, *Part A*, *Model*): with a mode, sets the
      * player's request mode ({@link PlayerModes}), confirmed on the action bar
      * ({@code Mode: plan (read and propose only)}; the client half's {@code ActionBarHold} keeps the
-     * wand's repeating line from overwriting it). Suggests only the modes the MCP's hello lists; any
+     * wand's repeating line from overwriting it), or for a console client by the {@code mode} action
+     * alone ({@link #confirm}). Suggests only the modes the MCP's hello lists; any
      * other is refused on the action bar ({@code unsupported_mode}) and the mode stays. Without one,
      * shows the mode in force.
      */
@@ -145,8 +146,17 @@ public final class PromptModule {
                     : Component.literal(InGamePrompts.modeRefusedText(name, now)).withStyle(ChatFormatting.RED));
             return 0;
         }
-        InGamePrompts.output().actionBar(player, Component.literal(r.mode().line()));
+        confirm(player, r.mode());
         return 1;
+    }
+
+    /**
+     * The mode's confirmation ({@code Mode: plan (read and propose only)}) on the action bar; nothing
+     * for a console client (21, *Output routing*), whose console hears every change from the
+     * {@code mode} client action ({@link PlayerModes#sendTo}).
+     */
+    static void confirm(ServerPlayer player, RequestMode mode) {
+        if (!dev.autosketch.mod.ui.relay.ConsoleClients.console(player)) InGamePrompts.output().actionBar(player, Component.literal(mode.line()));
     }
 
     /**
@@ -164,7 +174,7 @@ public final class PromptModule {
         if (p == null) return false;
         boolean changed = PlayerModes.get(p) != m;
         PlayerModes.Result r = PlayerModes.set(p, m, Autosketch.bridge());
-        if (r.ok() && changed) InGamePrompts.output().actionBar(p, Component.literal(r.mode().line()));
+        if (r.ok() && changed) confirm(p, r.mode());
         return r.ok();
     }
 

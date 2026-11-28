@@ -151,7 +151,8 @@ public final class AutosketchCore {
         setup.messages().register("notice", (m, ex) -> {
             Messages.Notice n = Messages.Notice.decode(m.frame());
             MinecraftServer server = Platform.get().currentServer();
-            if (server != null) feedback.notice(server, n.player(), n.text());
+            // 21, *Output routing*: a console client gets the notice whole, not on the action bar.
+            if (server != null) feedback.notice(server, n.player(), n.text(), p -> dev.autosketch.mod.ui.relay.ConsoleClients.relay(p, m.frame()));
         });
         post.accept(setup);
         setup.close();

@@ -32,7 +32,8 @@ import org.slf4j.Logger;
  * a client's request to the MCP as a {@code ui.request} numbered from its own counter, with the
  * player set from the connection, and routes the {@code ui.result} back to that client under the
  * client's own number. It keeps no UI state except, per player, the last full {@code ui.state}
- * naming them, resent when they join and dropped when the bridge disconnects.
+ * naming them, resent when they join and dropped when the bridge disconnects. A few kinds are
+ * answered here and never forwarded ({@link #handleLocally}; 21, *Wire*: {@code console.*}).
  *
  * <p>Nothing here is sent unless both hellos list {@code ui}. Runs on the server thread (the bridge
  * hands id-less messages to it there, and the payload handler enqueues client requests there).
@@ -55,6 +56,16 @@ public final class UiRelay {
         void result(ServerPlayer player, String kind, JsonObject args, UiResult result);
     }
 
+    /**
+     * A request kind the server half answers itself and never forwards (21, *Wire*: the
+     * {@code console.*} requests, {@link ConsoleRequests}). It answers with {@link #answer}, now or
+     * later, under the client's number.
+     */
+    @FunctionalInterface
+    public interface LocalHandler {
+        void handle(ServerPlayer player, long clientId, JsonObject args);
+    }
+
     private record Pending(UUID player, long clientId, String kind, JsonObject args) {}
 
     private final Bridge bridge;
@@ -65,6 +76,7 @@ public final class UiRelay {
     private final Map<Long, Pending> pending = new ConcurrentHashMap<>();
     private final Map<UUID, Frame> lastFull = new ConcurrentHashMap<>();
     private final List<ResultListener> resultListeners = new CopyOnWriteArrayList<>();
+    private final Map<String, LocalHandler> local = new ConcurrentHashMap<>();
 
     /** {@code modListsUi}: whether this mod's hello lists {@code ui} (it does whenever the relay is set up). */
     public UiRelay(Bridge bridge, Transport transport, boolean modListsUi) {
@@ -94,6 +106,21 @@ public final class UiRelay {
 
     public void addResultListener(ResultListener l) {
         resultListeners.add(l);
+    }
+
+    /** Answers requests of {@code kind} in the server half instead of forwarding them, whether or not an MCP is connected. */
+    public void handleLocally(String kind, LocalHandler h) {
+        local.put(kind, h);
+    }
+
+    /** A locally handled request's result, to the client that sent it ({@code r.request()} is the client's number). */
+    public void answer(ServerPlayer p, UiResult r) {
+        sendFrame(p, FrameCodec.encode(r.encode()));
+    }
+
+    /** Whether the player's client registered {@code autosketch:ui}, through the current transport. */
+    public boolean hasChannel(ServerPlayer p) {
+        return transport.hasChannel(p);
     }
 
     /** Whether both hellos list {@code ui} now. */
@@ -202,6 +229,11 @@ public final class UiRelay {
             args = h.has("args") ? Json.reqObject(h, "args", null) : new JsonObject();
         } catch (ProtocolException | RuntimeException ex) {
             reply(p, clientId, "bad_request", "the client sent a malformed request: " + ex.getMessage());
+            return;
+        }
+        LocalHandler handler = local.get(kind);
+        if (handler != null) {
+            handler.handle(p, clientId, args);
             return;
         }
         if (!enabled()) {

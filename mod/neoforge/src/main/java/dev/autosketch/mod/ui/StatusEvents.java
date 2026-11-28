@@ -20,7 +20,7 @@ public final class StatusEvents {
     @SubscribeEvent
     static void setup(AutosketchSetupEvent e) {
         StatusLines.Relay relay = (p, f) -> {
-            if (!UiNetwork.TRANSPORT.hasChannel(p)) return false;
+            if (!UiNetwork.relay().hasChannel(p)) return false;
             UiNetwork.relay().sendFrame(p, FrameCodec.encode(f));
             return true;
         };

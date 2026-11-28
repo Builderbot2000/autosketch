@@ -12,5 +12,46 @@ The lead's log, one line per step (*How to run this set* in the README). Read th
 | C3 | cs-c3 | merged | 00cb367 | game commands refused client-side when the first word isn't an `autosketch` child in the client tree (no node → S1's server guard); a command shows as a white `/<line>` entry with dim feedback; `/mode` adds no line (C2's `Mode:` line confirms); `/cls` clears the view only; **focus stays after a slash command** (departs from 21 *Keys*: the answer would hide under a collapsed console); completion via Brigadier `getCompletionSuggestions` + `ClientSuggestionProvider` on `autosketch <rest>`, 8-row window above the input, ↑/↓ there first, Tab accepts + space; `console_focus` exempt from the key lock, footer `⏹ locked — <reason> · /status, /help and /cls work`, prompt not sent (`Not sent: …`), focused screen no longer closes on link drop; reply action rows run `action <actionId>` via `console.command`, choice rows `choices.pick`; key-conflict line moved into `/status`; `ConsoleEntry.click(font,width,row)`. **Lead decided:** status-row buttons ([Stop], [Undo request], [Send now], [Cancel]) must be clickable in the console (console clients no longer get the chat status line, and [Undo request] has no command) → C3-fix. Lead tiers green: typecheck, npm 1425, gradle 86 GameTests (S1's console GameTest flaked again, "waiting for the answers", passed on rerun → S1-fix), clienttest 1168 |
 | C3-fix | cs-c3-fix | merged | 29eca6f | status-row buttons clickable while focused: each runs `/autosketch action <n>` with the frame's `actionIds` via `console.command` (same `ui.request` as the chat button), only the button's span responds, a button without a number is dark grey and inert as in chat; `ConsoleEntry.click(font,width,row,x)`. Lead tiers green: typecheck, gradle 86 GameTests, clienttest console 293 (agent's full run 1191) |
 | S1-fix | cs-s1-fix | merged | 117a887 | cause in the test, not the server half: the timeout counts ticks, the fake-MCP round trips run on wall clock, and catch-up ticks after a slow batch (`y_select_coarse`) spent ~440 ticks in 250 ms; `timeoutTicks` 400 → 2400 (as the other bridge GameTests); no race found in `handleLocally`, `ConsoleRequests`, pending answers or routing; 10/10 clean loop after (10/10 before too: the flake needs load). **Lead follow-up bcae363:** same exposure fixed in `RequestGameTests.serverPathOverTheBridge` (200 → 2400, and a wait for the mod's hello: reading it too early threw outside an assertion and aborted the run under load) and `VolumeGameTests.extensionKeepsTheLinkAndIsDroppedOnRelink` (default 100 → 2400). Lead tiers green: gradle 86 GameTests |
+| Z1 | cs-z1 | interrupted | | hit the usage limit before any durable work: worktree `.claude/worktrees/cs-z` (branch `silo/cs-z-close-out`, at main `70db7c7`) is clean, no commits; `~/servers/craftoria` untouched (its mod jar is still the 2026-11-27 build, older than this set) |
 
 **Settled before the run** (2026-11-28, with the user): the console keys default to `'` and Shift+`'`, because Craftoria binds grave to FTB Ultimine (`21`, *Decisions*).
+
+## Resume here (2026-11-28, lead session ended on the usage limit)
+
+**State.** Every build step of `21` is merged and pushed: M1, R1, C1, S1, C2, C3, C3-fix, S1-fix (main at `70db7c7`). Lead tiers on main after the last merge: typecheck, npm 1425, gradle 86 GameTests, clienttest 1168 steps (last full run, on C3; C3-fix added console steps). What's left is Z1 (agent, headless) and Z2 (hands-on with the user). Nothing is in flight; no agent is running, no Minecraft server is up.
+
+| Worktree | Branch | State |
+|---|---|---|
+| `.claude/worktrees/cs-z` | `silo/cs-z-close-out` | clean, at `70db7c7`, `node_modules` linked: reuse it for Z1 |
+| `.claude/worktrees/silo-r-fu` | `fix/replay-followups` | older, not part of this set: leave it |
+
+**To continue.**
+
+1. **Restart Z1 with a fresh agent `cs-z1-r`** (never resume or message `cs-z1`; the hook blocks `cs-…`). Use the README's step prompt for Z1 with the new session's scratchpad path, then the notes below. There is no WIP to read.
+2. **Review its report** as for every step: the tiers on the branch (`npm run typecheck`, `npx vitest run`, `cd mod && JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew build test runGameTestServer`, and `timeout 1800 mod/clienttest.sh` if it touched `mod/`), `git log --stat main..silo/cs-z-close-out`, then merge `--no-ff`, add its row here, remove the worktree and branch, push main.
+3. **Z2 with the user** (the lead, not a subagent): use the `ingame-setup` skill to rebuild the MCP and mod jar and put the jar in the Craftoria client, then go through the checklist Z1 writes into `docs/briefs/world/test-setup.md` (the items are below in case Z1 didn't). Record the results and any default changes in `21`, set `21`'s *Status* line, close the set here.
+
+**Notes for `cs-z1-r`** (put them in its prompt):
+
+- Z1's scope: on the headless server `~/servers/craftoria` (e2e tier `npm run test:e2e-world`, needs `AUTOSKETCH_E2E_SERVER` and `AUTOSKETCH_E2E_INSTANCE`; see `test/e2e/world/` and `docs/briefs/world/test-setup.md`), check that the mode set with `/autosketch mode plan` is back to `build` after a server restart, and that a ≥3-paragraph, ~2000-character `world_reply` `text` reaches a player without the console marker as one chat message. Build the mod jar from the worktree and install it on the server as the existing e2e setup does (the server's jar is the 2026-11-27 build). Leave the server stopped.
+- Fix `test-setup.md` step 4: it still says `/autosketch mode context sets it directly`; M1 replaced that with `/autosketch context add <x y z> <x y z>`. Add the console's in-client checks there as a section (the Z2 list below).
+- Fill `21`'s *Implementation status* for every step (C3-fix and S1-fix included), check *Changes to other specs* against `13`, `16` and `19`, carry *Open* for Z2, write `HANDOFF.md` in this folder. Leave `21`'s *Status* line for Z2.
+- If the real server shows something the tests didn't, find the cause; fix it if small and inside the console set's code, else report it.
+
+**Z2 checklist** (from `21` *Steps* Z and *Open*, plus what the run found):
+
+- The panel over a live world while walking and building; its size at the user's GUI scale (C1 found GUI scale 4 cramped on small windows).
+- `'`, Shift+`'` and Ctrl+C with Craftoria's real bindings and the user's keyboard layout. NeoForge's Controls screen marks `'` and Shift+`'` red against each other though both work (C1): decide whether that's acceptable or the toggle needs another default.
+- Whether one folded activity line per request (Ctrl+O for the rest) is enough to follow the agent while moving.
+- C3's departure from `21` *Keys*: focus stays after a slash command (prompts still leave focus). Confirm with the user.
+- A long reply as one entry; a question answered by keys; the status-row buttons clicked in the console (C3-fix).
+- The mode reset after a server restart, seen from the client.
+- Still open in `21`: whether the transcript should survive a reconnect within one server session.
+
+**Deferred, not blocking the set.**
+
+- Bridge GameTests budget timeouts in ticks while the fake MCP runs on wall clock. S1-fix and the lead's follow-up (`bcae363`) moved the three tests known to be exposed to 2400 ticks; others with small budgets may still flake under heavy load. If one does, raise its `timeoutTicks` and wait for frames before reading them (as `serverPathOverTheBridge` now waits for the hello).
+- From the canvas set and still open: a stop can't interrupt a script mid-evaluation (QuickJS is synchronous); whether done status lines should also offer `[Undo request]`.
+
+**Settled in this run** (also in the rows above): console keys `'` / Shift+`'` (user, 2026-11-28); status-row buttons clickable in the console (lead, on the user's instruction to run the set to the end); `choices.answered` carries `mode` + `player` on a switching pick (M1, the one wire change besides `world_reply` `text`); the console marker is relay op 5 HELLO, not the channel version (S1); the full clienttest needs `timeout 1800`, and a GameTest or client suite that times out under parallel load is rerun alone before it counts as failed.
+

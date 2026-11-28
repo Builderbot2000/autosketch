@@ -7,7 +7,7 @@ Written for whoever picks up work after `21`. Every build step of this set (M1, 
 Z1 changed no code: one e2e test file and docs.
 
 - `npm run typecheck` clean; `npm test` 1425 passed, 18 skipped (opt-in tiers).
-- e2e world tier against the Craftoria server (`~/servers/craftoria`, Craftoria 1.37.0, NeoForge 21.1.249) with the jar built from this branch (it replaced the 2026-11-27 build in the server's `mods/`): 16 of 17. `console.test.ts` passes (2 of 2); `components.test.ts` fails, also alone, for a reason outside this set (*Deferred*). The server is left stopped.
+- e2e world tier against the Craftoria server (`~/servers/craftoria`, Craftoria 1.37.0, NeoForge 21.1.249) with the jar built from this branch (it replaced the 2026-11-27 build in the server's `mods/`): 16 of 17. `console.test.ts` passes (2 of 2); `components.test.ts` failed, also alone, for a reason outside this set (*Deferred*, since fixed: 17 of 17). The server is left stopped.
 - Gradle and clienttest: not run in Z1 (nothing under `mod/` changed). Last lead runs on `main`: gradle 86 GameTests, clienttest 1168 steps (on C3; C3-fix added console steps, its console suite 293).
 
 ## What was built
@@ -53,5 +53,5 @@ Record the results and any default changes in `21`, set its *Status* line, and c
 
 - Bridge GameTests time out in ticks while the fake MCP runs on wall clock; three known exposures are at 2400 ticks. If another flakes under load, raise its `timeoutTicks` and wait for frames before reading them.
 - The Craftoria server pack sometimes fails to load in Integrated Dynamics' parallel registration (seen once in Z1); `console.test.ts` starts it once more, the other e2e files don't.
-- **`components.test.ts` (e2e, `17`) fails since `19`'s queueing**, not from this set: after the candidates answer resumes the ask request, its turn counts as running, and the test's next `build` prompt is queued (`in-game request … queued at 1`) instead of delivered, because the test wires no `turnEnds` and so no turn ever ends. Canvas Z1 ran only `canvas.test.ts`, so nothing caught it. Fix in the test: wire `turnEnds` and end the turn before the `build` prompt, as `canvas.test.ts` does with its Stop hook.
+- **`components.test.ts` (e2e, `17`) failed since `19`'s queueing**, not from this set: after the candidates answer resumes the ask request, its turn counts as running, and the test's next `build` prompt is queued (`in-game request … queued at 1`) instead of delivered, because the test wires no `turnEnds` and so no turn ever ends. Canvas Z1 ran only `canvas.test.ts`, so nothing caught it. Fix in the test: wire `turnEnds` and end the turn before the `build` prompt, as `canvas.test.ts` does with its Stop hook. **Fixed by the lead after Z1** (2026-11-28): the test wires `turnEnds` to a local callback and ends the turn after `component_set`, before the `build` prompt; e2e world tier 17 of 17 on Craftoria.
 - From the canvas set, still open: a stop can't interrupt a script mid-evaluation (QuickJS is synchronous); whether done status lines should also offer `[Undo request]`.

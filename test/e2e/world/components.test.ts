@@ -60,6 +60,8 @@ interface Wired {
   prompt(mode: RequestMode, text: string): Promise<{ id: number; text: string }>;
   /** A player's `ui.request` as the relay forwards it; resolves with the `ui.result` sent back. */
   uiRequest(kind: string, args: Record<string, unknown>): Promise<UiResult>;
+  /** The Claude Code turn ends (what the plugin's `Stop` hook reports as `turn.end`, `19`): a resumed request concludes and a queued prompt goes out. */
+  endTurn(): void;
   close(): Promise<void>;
 }
 
@@ -77,6 +79,7 @@ async function wire(): Promise<Wired> {
     send(m);
   };
   const events: Wired["events"] = [];
+  const turnEnds = new Set<() => void>();
   const inGame = new InGameRequests(mcp.link, {
     promptPlayers: [P.name],
     idleMs: 600_000,
@@ -87,6 +90,10 @@ async function wire(): Promise<Wired> {
     host: mcp.session,
     palettes: () => ctx.book,
     componentSet: mcp.session.componentSet,
+    turnEnds: (fn) => {
+      turnEnds.add(fn);
+      return () => void turnEnds.delete(fn);
+    },
     log: () => {},
   });
   mcp.session.inGame = inGame;
@@ -144,6 +151,9 @@ async function wire(): Promise<Wired> {
       const r = sent.find((m): m is UiResult => m.type === "ui.result" && m.request === request);
       if (!r) throw new Error(`no ui.result for ${kind}`);
       return r;
+    },
+    endTurn() {
+      for (const fn of turnEnds) fn();
     },
     async close() {
       ui.close();
@@ -239,6 +249,8 @@ describe.skipIf(!ENABLED)("e2e world: reusable components (17)", () => {
 
     // ── Use (step 5): the agent records the pick, the player asks for it, the agent stamps it by label. ──
     expect(await w.mcp.call("component_set", { add: [{ prefab: NAME, label: "corner tower" }] })).toContain("corner tower");
+    // The candidates answer resumed the ask request; its turn ends before the player's next prompt, which would queue behind it (19).
+    w.endTurn();
     const build = await w.prompt("build", "put the corner tower here");
     expect(build.text.split("\n").at(-1)).toBe(`set: corner tower = ${NAME}`);
     const at: Vec3 = [10, 1, 10];

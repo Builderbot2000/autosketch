@@ -91,7 +91,7 @@ public final class RequestClientTests {
         }, 200);
         s.step("the HUD shows the running line", () -> {
             List<String> hud = HudOverlay.lines();
-            check(hud.contains("⏳ Working · \"" + TEXT + "\" · 3 calls · 0:42"), "hud " + hud);
+            check(hud.contains("build mode · ⏳ Working · \"" + TEXT + "\" · 3 calls · 0:42"), "hud " + hud);
         });
         s.step("click [Stop]", () -> check(s.player().connection.sendUnsignedCommand(stop[0].substring(1)), "the command needs signing"));
         s.waitUntil("request.stop {request: 7001} reaches the MCP", () -> {
@@ -106,7 +106,7 @@ public final class RequestClientTests {
             check(lines.size() == 1, "lines " + lines.stream().map(m -> m.content().getString()).toList());
             check(lines.get(0).content().getString().equals("■ Stopping… · \"" + TEXT + "\" · 4 calls · 0:44"), "text " + lines.get(0).content().getString());
             check(clicks(lines.get(0).content()).isEmpty(), "no buttons");
-            check(HudOverlay.lines().contains("■ Stopping… · \"" + TEXT + "\" · 4 calls · 0:44"), "hud " + HudOverlay.lines());
+            check(HudOverlay.lines().contains("build mode · ■ Stopping… · \"" + TEXT + "\" · 4 calls · 0:44"), "hud " + HudOverlay.lines());
             return true;
         }, 200);
         s.step("stopped", () -> check(relay(s, RequestGameTests.status(REQ, me[0], "stopped", 4, null)).equals("relayed"), "relayed"));
@@ -125,7 +125,7 @@ public final class RequestClientTests {
             check(lines.get(0).content().getString().equals("⧗ Queued · \"" + TEXT + "\"  [Send now]  [Cancel]"), "text " + lines.get(0).content().getString());
             check(clicks(lines.get(0).content()).size() == 2, "two buttons");
             check(StatusLineClient.queued() == 1, "queued " + StatusLineClient.queued());
-            check(HudOverlay.lines().contains("Request: none running · 1 queued"), "hud " + HudOverlay.lines());
+            check(HudOverlay.lines().contains("build mode · Request: none running · 1 queued"), "hud " + HudOverlay.lines());
             return true;
         }, 200);
         s.step("click [Cancel]", () -> {

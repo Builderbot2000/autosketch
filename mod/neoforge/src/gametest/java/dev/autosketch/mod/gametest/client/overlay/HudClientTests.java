@@ -18,8 +18,10 @@ import org.lwjgl.glfw.GLFW;
 public final class HudClientTests {
     private HudClientTests() {}
 
+    /** With the player's mode line: the server half sends the {@code mode} action on connect (21, M1). */
     static final List<String> EXPANDED = List.of(
             "Autosketch ask: how tall should the east tower be?",
+            "build mode · Request: none running · 0 queued",
             "Jobs: 3",
             "  nether job",
             "  " + OverlayScript.J2_BRIEF,
@@ -34,6 +36,7 @@ public final class HudClientTests {
         s.waitUntil("one job, the refusal shown", () -> {
             List<String> want = List.of(
                     "Autosketch ask: how tall should the east tower be?",
+                    "build mode · Request: none running · 0 queued",
                     "Jobs: 2",
                     "  nether job",
                     "  " + OverlayScript.J1_BRIEF,
@@ -53,7 +56,7 @@ public final class HudClientTests {
             s.click(AutosketchKeys.TOGGLE_HUD);
         });
         s.waitUntil("collapsed to one line", () -> {
-            check(HudOverlay.lines().equals(List.of("Autosketch: ask · 3 jobs · in 18k out 2.2k $0.48")), "lines " + HudOverlay.lines());
+            check(HudOverlay.lines().equals(List.of("Autosketch: ask · 3 jobs · in 18k out 2.2k $0.48 · build mode")), "lines " + HudOverlay.lines());
             return true;
         }, 100);
         s.step("press again", () -> s.click(AutosketchKeys.TOGGLE_HUD));

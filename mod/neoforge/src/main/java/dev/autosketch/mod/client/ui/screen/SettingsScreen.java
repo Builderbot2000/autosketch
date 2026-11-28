@@ -3,6 +3,7 @@ package dev.autosketch.mod.client.ui.screen;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import dev.autosketch.mod.client.ui.console.ConsoleSettings;
 import dev.autosketch.mod.protocol.UiMessages.UiResult;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,6 +26,9 @@ import org.jetbrains.annotations.Nullable;
  * select, number field with its bounds, list editor, text field), Reset (removes the key from
  * {@code config.toml}, enabled when the value comes from there), and its notes: the launch value it
  * overrides, an invalid file value, a launch error, restart needed.
+ *
+ * <p>After the MCP's rows comes the {@code Console} group: the console's layout settings, which the
+ * client half keeps in the game folder ({@link ConsoleSettings}, 21) and this screen saves there.
  *
  * <p>Saving sends {@code settings.set}/{@code settings.unset} with the hash last read; a
  * {@code conflict} reloads the rows and says so on the row. Bounds and values are the MCP's to check:
@@ -79,13 +83,40 @@ public final class SettingsScreen extends PaneScreen {
     }
 
     void save(String key, String value) {
+        if (local(key)) {
+            written(key, ConsoleSettings.set(key, value), tr("settings.saved_console", ConsoleSettings.FILE));
+            return;
+        }
         if (view == null) return;
         Requests.send("settings.set", Requests.args("key", key, "value", value, "hash", hash()), r -> written(key, r, tr("settings.saved")));
     }
 
     void reset(String key) {
+        if (local(key)) {
+            written(key, ConsoleSettings.unset(key), tr("settings.removed_console", ConsoleSettings.FILE));
+            return;
+        }
         if (view == null) return;
         Requests.send("settings.unset", Requests.args("key", key, "hash", hash()), r -> written(key, r, tr("settings.removed")));
+    }
+
+    /** The console's settings live in the client half ({@link ConsoleSettings}), not the MCP's config.toml (21, C1). */
+    static boolean local(String key) {
+        return key.startsWith(ConsoleSettings.PREFIX);
+    }
+
+    /** A console setting saved or reset here: {@code error} null when it worked. */
+    private void written(String key, @Nullable String error, Component ok) {
+        if (error == null) {
+            messages.put(key, ok);
+            messageColours.put(key, GOOD);
+            forget("v:" + key);
+            selects.remove(key);
+        } else {
+            messages.put(key, Component.literal(error));
+            messageColours.put(key, BAD);
+        }
+        refresh();
     }
 
     private void written(String key, UiResult r, Component ok) {
@@ -138,6 +169,12 @@ public final class SettingsScreen extends PaneScreen {
             }
             y = row(p, s, y) + 6;
         }
+        // The console's own settings (21, *Size and place*), saved in this game's folder.
+        y += 6;
+        text(p, 0, y, Component.literal("Console"), ACCENT);
+        y += LINE + 2;
+        y += wrap(p, 0, y, tr("settings.console_path", ConsoleSettings.FILE), DIM);
+        for (JsonElement e : ConsoleSettings.rows()) y = row(p, e.getAsJsonObject(), y) + 6;
     }
 
     private int row(Pane p, JsonObject s, int y) {

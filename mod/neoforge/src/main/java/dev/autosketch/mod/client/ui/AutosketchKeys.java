@@ -15,14 +15,17 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.neoforged.neoforge.client.settings.KeyModifier;
 import org.lwjgl.glfw.GLFW;
 
 /**
  * Every key mapping of the in-game UI, declared once (16, *Autosketch menu and key bindings*): their
- * own category, one default key ({@code Home}, the menu), the toggles and screens unbound, and the
+ * own category, default keys only for the menu ({@code Home}) and the console ({@code '} and
+ * Shift+{@code '}, 21, *Keys*), the toggles and screens unbound, and the
  * replay keys active only while a replay is open ({@link #REPLAY}, so they never conflict with
  * anything else). Silos never add mappings elsewhere: they attach actions here with {@link #on},
- * one block per silo (S the menu and screens, O and G the toggles, R the replay keys). Actions run on
+ * one block per silo (S the menu and screens, O and G the toggles, R the replay keys, the console's C).
+ * Actions run on
  * the client tick, once per press, and only while {@link LinkState} is connected; otherwise a press
  * shows the lock's action-bar line (silo L) and does nothing.
  *
@@ -57,6 +60,12 @@ public final class AutosketchKeys {
         return k;
     }
 
+    private static KeyMapping key(String name, IKeyConflictContext context, KeyModifier modifier, int key) {
+        KeyMapping k = new KeyMapping("key.autosketch." + name, context, modifier, InputConstants.Type.KEYSYM, key, CATEGORY);
+        ALL.add(k);
+        return k;
+    }
+
     private static final int UNBOUND = InputConstants.UNKNOWN.getValue();
 
     public static final KeyMapping OPEN_MENU = key("open_menu", KeyConflictContext.IN_GAME, GLFW.GLFW_KEY_HOME);
@@ -67,6 +76,9 @@ public final class AutosketchKeys {
     public static final KeyMapping OPEN_SETTINGS = key("open_settings", KeyConflictContext.IN_GAME, UNBOUND);
     public static final KeyMapping OPEN_LIBRARY = key("open_library", KeyConflictContext.IN_GAME, UNBOUND);
     public static final KeyMapping OPEN_REPLAY = key("open_replay", KeyConflictContext.IN_GAME, UNBOUND);
+    /** 21, *Keys*: apostrophe (grave is FTB Ultimine's in Craftoria), and Shift+apostrophe to expand or collapse. */
+    public static final KeyMapping CONSOLE_FOCUS = key("console_focus", KeyConflictContext.IN_GAME, GLFW.GLFW_KEY_APOSTROPHE);
+    public static final KeyMapping CONSOLE_TOGGLE = key("console_toggle", KeyConflictContext.IN_GAME, KeyModifier.SHIFT, GLFW.GLFW_KEY_APOSTROPHE);
     public static final KeyMapping REPLAY_BACK = key("replay_back", REPLAY, GLFW.GLFW_KEY_LEFT);
     public static final KeyMapping REPLAY_FORWARD = key("replay_forward", REPLAY, GLFW.GLFW_KEY_RIGHT);
     public static final KeyMapping REPLAY_PLAY = key("replay_play", REPLAY, GLFW.GLFW_KEY_SPACE);

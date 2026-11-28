@@ -99,6 +99,7 @@ Bindings follow the usual practice for mods used in large packs: their own categ
 | Open Autosketch menu | `Home` (free in Craftoria; navigation keys don't move between keyboard layouts as letters and punctuation do) | in game |
 | Toggle HUD, toggle job volumes, toggle change flashes, toggle ghosts | unbound | in game |
 | Open settings, open library, open replay list | unbound | in game |
+| Console: focus (type in it), expand or collapse (`21`, *Keys*) | `'` and Shift+`'` (`console_focus`, `console_toggle`; free in Craftoria, where grave is FTB Ultimine's) | in game |
 | Replay: step back / forward | `←` / `→` (scroll also steps) | replay only |
 | Replay: play / pause | `Space` | replay only |
 | Replay: slower / faster | `↓` / `↑` | replay only |
@@ -117,7 +118,7 @@ The player is frozen during replay, so its keys can reuse movement-adjacent keys
 
 ### HUD
 
-A small corner panel, toggled with a key binding: the open request and its mode, open jobs (count and the newest briefs), the last refusal, and token totals for the current prompt (`13`, B3). One line when collapsed. It replaces nothing: the activity lines in chat (`13`, *Prompting from the game*) stay.
+A small corner panel, toggled with a key binding: the open request and its mode, open jobs (count and the newest briefs), the last refusal, and token totals for the current prompt (`13`, B3). One line when collapsed. It replaces nothing: the activity lines in chat (`13`, *Prompting from the game*) stay. Its request line starts with the player's request mode once the server half's `mode` action arrived (`21`), and the collapsed line ends with it, so a player who keeps the console collapsed still sees it.
 
 ### Ghost blocks
 
@@ -141,7 +142,7 @@ The timeline plays in the world instead of on a chart:
 
 ### Settings screen
 
-Generated from the MCP's settings rows (group, summary, control, bounds, options, value, source, what a launch value overrides, restart needed), as `15`'s tab was. Toggle, cycle, number field with bounds, list editor, text field. Save sends the hash and reloads on a conflict. The mod's own config screen (Cloth Config) stays separate and is linked from it.
+Generated from the MCP's settings rows (group, summary, control, bounds, options, value, source, what a launch value overrides, restart needed), as `15`'s tab was. Toggle, cycle, number field with bounds, list editor, text field. Save sends the hash and reloads on a conflict. The mod's own config screen (Cloth Config) stays separate and is linked from it. After the MCP's rows, a `Console` group shows the console's layout settings (`21`, *Size and place*: `console.side`, `console.width`, `console.lines`, `console.opacity`, `console.peek`, `console.keepFocus`) with the same controls; the client half keeps them in the game folder's `config/autosketch-console.properties`, not in `config.toml` (`21`, *Decisions of the build*).
 
 ### Library screen
 

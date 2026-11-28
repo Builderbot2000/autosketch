@@ -63,6 +63,8 @@ public final class ChoiceLinesClient {
 
     static void onChat(Frame f, Record m) {
         if (!(m instanceof Messages.Chat c) || c.question() == null) return;
+        // 21, *Output routing*: a console client's questions are the console's.
+        if (dev.autosketch.mod.client.ui.console.ConsoleTranscript.active()) return;
         JsonElement id = f.header().get(ChoiceLines.ACTION_ID);
         long actionId = id != null && id.isJsonPrimitive() && id.getAsJsonPrimitive().isNumber() ? id.getAsLong() : 0;
         show(c, actionId);

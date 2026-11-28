@@ -38,7 +38,7 @@ public final class ConsoleHud {
     static final int MARGIN = 4, PAD = 3, ICON = 12, PROMPT = 8;
     /** Rows the footer may take before it is cut with an ellipsis. */
     static final int FOOTER_ROWS = 2;
-    static final int TEXT = 0xFFFFFFFF, DIM = 0xFFA0A0A0, CURSOR = 0xFFE0E0E0;
+    static final int TEXT = 0xFFFFFFFF, DIM = 0xFFA0A0A0, CURSOR = 0xFFE0E0E0, SELECTION = 0xFF3050A0;
 
     /** What the console shows right now. */
     public enum Shown {
@@ -256,7 +256,16 @@ public final class ConsoleHud {
         int ix = x0 + PAD + PROMPT;
         g.drawString(font, ">", x0 + PAD, y, focused ? TEXT : DIM, false);
         int colour = focused ? TEXT : DIM;
+        List<int[]> ranges = m.input().rowRanges(wrap, iw);
+        int[] sel = m.input().selection();
         for (int r = firstInput; r < firstInput + inputRows; r++, y += lh) {
+            if (focused && m.input().hasSelection() && r < ranges.size()) {
+                // The selection's part of this row, behind the text.
+                int[] rr = ranges.get(r);
+                int a = Math.max(sel[0], rr[0]) - rr[0], b = Math.min(sel[1], rr[1]) - rr[0];
+                String row = input.get(r);
+                if (a < b && b <= row.length()) g.fill(ix + font.width(row.substring(0, a)), y - 1, ix + font.width(row.substring(0, b)), y + font.lineHeight, SELECTION);
+            }
             g.drawString(font, input.get(r), ix, y, colour, false);
             if (focused && r == cursorRow && now / 500 % 2 == 0) {
                 String row = input.get(r);

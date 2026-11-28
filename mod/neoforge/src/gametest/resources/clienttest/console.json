@@ -1,3 +1,16 @@
 {
-  "hello": { "features": ["prompt.close", "ui"], "modes": ["build", "ask", "plan", "select"] }
+  "hello": { "features": ["prompt.close", "ui"], "modes": ["build", "ask", "plan", "select"] },
+  "replies": [
+    {
+      "on": "ui.request",
+      "kind": "request.stop",
+      "send": [
+        { "type": "ui.result", "ok": true, "result": { "state": "stopping" } },
+        { "type": "notice", "text": "Autosketch: the fake MCP is stopping your request", "player": null }
+      ]
+    }
+  ],
+  "results": {
+    "choices.pick": { "ok": true, "result": { "request": 21 } }
+  }
 }

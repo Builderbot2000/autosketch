@@ -1,0 +1,276 @@
+package dev.autosketch.mod.client.ui.console;
+
+import com.google.gson.JsonObject;
+import dev.autosketch.mod.prompt.ReplyText;
+import dev.autosketch.mod.prompt.StatusLines;
+import dev.autosketch.mod.protocol.RequestMessages.Status;
+import dev.autosketch.mod.protocol.RequestMessages.StatusAction;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The transcript's entry kinds (21, *Transcript*), besides C1's {@link PlainEntry} (notices and
+ * delivery results, dimmed): the player's prompt with its mode chip, a request's status row with its
+ * activity folded in, the agent's reply, and a question with its choices. Each shows what its frames
+ * said and nothing more (the README's *No opinions in code*); {@link ConsoleTranscript} builds them
+ * and replaces them in place by {@link #key()}.
+ */
+public final class ConsoleEntries {
+    private ConsoleEntries() {}
+
+    static final int CODE = 0xFFE8C070, LINK = 0xFF55FFFF, SELECTED = 0xFFFFD060;
+
+    /** Wraps a component to {@code width}, at least one row. */
+    static List<FormattedCharSequence> wrap(Font font, Component c, int width) {
+        List<FormattedCharSequence> out = new ArrayList<>(font.split(c, Math.max(1, width)));
+        if (out.isEmpty()) out.add(FormattedCharSequence.EMPTY);
+        return out;
+    }
+
+    /** Wraps {@code body} after {@code lead}, later rows indented by the lead's width (a bullet's or a choice's hanging indent). */
+    static List<FormattedCharSequence> hang(Font font, Component lead, Component body, int width) {
+        int lw = font.width(lead);
+        List<FormattedCharSequence> rows = wrap(font, body, Math.max(1, width - lw));
+        String pad = " ".repeat(Math.max(0, Math.round(lw / (float) Math.max(1, font.width(" ")))));
+        FormattedCharSequence padSeq = Component.literal(pad).getVisualOrderText();
+        List<FormattedCharSequence> out = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) out.add(FormattedCharSequence.composite(i == 0 ? lead.getVisualOrderText() : padSeq, rows.get(i)));
+        return out;
+    }
+
+    static Style colour(int argb) {
+        return Style.EMPTY.withColor(TextColor.fromRgb(argb & 0xFFFFFF));
+    }
+
+    /** The mode chip, {@code [plan]}, in the icon's colour for the mode. */
+    static MutableComponent chip(String mode) {
+        return Component.literal("[" + mode + "]").withStyle(colour(ConsoleHud.COLOURS.getOrDefault(mode, ConsoleHud.TEXT)));
+    }
+
+    // ── the player's prompt ───────────────────────────────────────────────────────────────────
+
+    /** The player's prompt with its mode chip, and {@code queued #n} while it waits (21, *Transcript*). */
+    public record Prompt(String key, String text, String mode, @Nullable String note) implements ConsoleEntry {
+        public Prompt withNote(@Nullable String n) {
+            return new Prompt(key, text, mode, n);
+        }
+
+        @Override
+        public List<FormattedCharSequence> rows(Font font, int width) {
+            MutableComponent body = Component.literal(text).withStyle(ChatFormatting.WHITE);
+            if (note != null) body.append(Component.literal("  " + note).withStyle(ChatFormatting.GRAY));
+            List<FormattedCharSequence> out = new ArrayList<>();
+            String[] parts = text.split("\n", -1);
+            if (parts.length == 1) return hang(font, chip(mode).append(" "), body, width);
+            // A multi-line prompt: the chip once, each of its lines hanging under it.
+            for (int i = 0; i < parts.length; i++) {
+                MutableComponent line = Component.literal(parts[i]).withStyle(ChatFormatting.WHITE);
+                if (i == parts.length - 1 && note != null) line.append(Component.literal("  " + note).withStyle(ChatFormatting.GRAY));
+                Component lead = i == 0 ? chip(mode).append(" ") : Component.literal(" ".repeat(mode.length() + 3));
+                out.addAll(hang(font, lead, line, width));
+            }
+            return out;
+        }
+
+        @Override
+        public String plain() {
+            return "[" + mode + "] " + text + (note == null ? "" : "  " + note);
+        }
+    }
+
+    // ── a request's status row ────────────────────────────────────────────────────────────────
+
+    /**
+     * A request's status row (19, *Status line*), replaced in place as its status changes, with the
+     * request's activity folded in: its latest line dimmed under the row, or, with Ctrl+O
+     * ({@code detail}), every line dimmed and italic. A row may have activity before its first status.
+     */
+    public record Request(long request, @Nullable Status status, List<String> activity, boolean detail) implements ConsoleEntry {
+        public Request {
+            activity = List.copyOf(activity);
+        }
+
+        @Override
+        public @Nullable String key() {
+            return key(request);
+        }
+
+        static String key(long request) {
+            return "request:" + request;
+        }
+
+        /** The status line with its buttons' labels, as chat shows it. */
+        Component line() {
+            if (status == null) return Component.empty();
+            MutableComponent c = Component.literal(status.line()).withStyle(StatusLines.colour(status.state()));
+            for (StatusAction a : status.actions()) c.append(Component.literal("  [" + a.label() + "]").withStyle(ChatFormatting.AQUA));
+            return c;
+        }
+
+        /** The activity lines shown: all of them with detail, else the latest. */
+        List<String> shownActivity() {
+            if (detail || activity.isEmpty()) return activity;
+            return activity.subList(activity.size() - 1, activity.size());
+        }
+
+        @Override
+        public List<FormattedCharSequence> rows(Font font, int width) {
+            List<FormattedCharSequence> out = new ArrayList<>();
+            if (status != null) out.addAll(wrap(font, line(), width));
+            Style dim = detail ? Style.EMPTY.withColor(ChatFormatting.DARK_GRAY).withItalic(true) : Style.EMPTY.withColor(ChatFormatting.GRAY);
+            for (String a : shownActivity()) out.addAll(hang(font, Component.literal("· ").withStyle(dim), Component.literal(a).withStyle(dim), width));
+            if (out.isEmpty()) out.add(FormattedCharSequence.EMPTY);
+            return out;
+        }
+
+        @Override
+        public String plain() {
+            List<String> parts = new ArrayList<>();
+            if (status != null) parts.add(line().getString());
+            for (String a : shownActivity()) parts.add("· " + a);
+            return String.join("\n", parts);
+        }
+    }
+
+    // ── the agent's reply ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * The agent's reply (21, *Part C*): {@code Agent: } once at the top, then its paragraphs
+     * ({@link ReplyText}) wrapped to the panel, bullets hanging, bold and code drawn. The line at
+     * {@code actionLine} (a reply's action, 17 piece 3) is underlined; clicking it is C3's.
+     */
+    public record Reply(List<String> lines, int actionLine) implements ConsoleEntry {
+        public Reply {
+            lines = List.copyOf(lines);
+        }
+
+        /** The paragraphs with whether each is the action's line. */
+        private List<Object[]> paragraphs() {
+            List<Object[]> out = new ArrayList<>();
+            for (int i = 0; i < lines.size(); i++)
+                for (ReplyText.Paragraph p : ReplyText.parse(List.of(lines.get(i)))) out.add(new Object[] {p, i == actionLine});
+            return out;
+        }
+
+        static MutableComponent spans(ReplyText.Paragraph p, boolean link) {
+            MutableComponent c = Component.empty();
+            for (ReplyText.Span s : p.spans()) {
+                Style st = switch (s.kind()) {
+                    case BOLD -> Style.EMPTY.withColor(ChatFormatting.WHITE).withBold(true);
+                    case CODE -> colour(CODE);
+                    case PLAIN -> Style.EMPTY.withColor(ChatFormatting.WHITE);
+                };
+                if (link) st = st.withColor(TextColor.fromRgb(LINK & 0xFFFFFF)).withUnderlined(true);
+                c.append(Component.literal(s.text()).withStyle(st));
+            }
+            return c;
+        }
+
+        @Override
+        public List<FormattedCharSequence> rows(Font font, int width) {
+            List<FormattedCharSequence> out = new ArrayList<>();
+            boolean first = true;
+            for (Object[] pl : paragraphs()) {
+                ReplyText.Paragraph p = (ReplyText.Paragraph) pl[0];
+                MutableComponent body = spans(p, (Boolean) pl[1]);
+                if (first && !p.bullet()) out.addAll(wrap(font, Component.empty().append(ReplyText.agent()).append(body), width)); // siblings, so the body isn't bold
+                else if (p.bullet()) {
+                    if (first) out.add(ReplyText.agent().getVisualOrderText()); // "Agent:" alone above a list
+                    out.addAll(hang(font, Component.literal(ReplyText.BULLET).withStyle(ChatFormatting.WHITE), body, width));
+                } else out.addAll(wrap(font, body, width));
+                first = false;
+            }
+            if (out.isEmpty()) out.add(ReplyText.agent().getVisualOrderText());
+            return out;
+        }
+
+        @Override
+        public String plain() {
+            return "Agent: " + ReplyText.plain(lines);
+        }
+
+        /** The reply's first paragraph as plain text (the peek). */
+        public String firstLine() {
+            List<ReplyText.Paragraph> ps = ReplyText.parse(lines);
+            return ps.isEmpty() ? "" : ps.get(0).plain();
+        }
+    }
+
+    // ── a question ────────────────────────────────────────────────────────────────────────────
+
+    /** One choice of a question: its index, its text, and the {@code ui.request} that picks it. */
+    public record Choice(int index, String text, String kind, JsonObject args) {}
+
+    /**
+     * A question's choices (18, piece 7) as a list, the one selected with ↑/↓ or its digit marked
+     * {@code ›}, then its closing line; once answered ({@code choices.answered}), folded to the chosen
+     * line, {@code ✔ [2] …}, as chat folds it. The question's own text is the reply before it.
+     */
+    public record Question(String id, List<Choice> choices, @Nullable String closing, int selected, int answered) implements ConsoleEntry {
+        public Question {
+            choices = List.copyOf(choices);
+        }
+
+        @Override
+        public @Nullable String key() {
+            return key(id);
+        }
+
+        static String key(String id) {
+            return "question:" + id;
+        }
+
+        public boolean open() {
+            return answered < 0;
+        }
+
+        Question with(List<Choice> c, @Nullable String close, int sel, int ans) {
+            return new Question(id, c, close, sel, ans);
+        }
+
+        /** The choice at {@code index} (its wire index), or null. */
+        public @Nullable Choice choice(int index) {
+            for (Choice c : choices) if (c.index() == index) return c;
+            return null;
+        }
+
+        @Override
+        public List<FormattedCharSequence> rows(Font font, int width) {
+            List<FormattedCharSequence> out = new ArrayList<>();
+            if (!open()) {
+                Choice c = choice(answered);
+                String text = c == null ? "[" + (answered + 1) + "]" : c.text();
+                out.addAll(hang(font, Component.literal("✔ ").withStyle(ChatFormatting.GREEN), Component.literal(text).withStyle(ChatFormatting.GRAY), width));
+                return out;
+            }
+            for (Choice c : choices) {
+                boolean sel = c.index() == selected;
+                Style st = sel ? colour(SELECTED) : colour(LINK);
+                out.addAll(hang(font, Component.literal(sel ? "› " : "  ").withStyle(st), Component.literal(c.text()).withStyle(st), width));
+            }
+            if (closing != null) out.addAll(hang(font, Component.literal("  "), Component.literal(closing).withStyle(ChatFormatting.GRAY), width));
+            if (out.isEmpty()) out.add(FormattedCharSequence.EMPTY);
+            return out;
+        }
+
+        @Override
+        public String plain() {
+            if (!open()) {
+                Choice c = choice(answered);
+                return "✔ " + (c == null ? "[" + (answered + 1) + "]" : c.text());
+            }
+            List<String> out = new ArrayList<>();
+            for (Choice c : choices) out.add((c.index() == selected ? "› " : "  ") + c.text());
+            if (closing != null) out.add("  " + closing);
+            return String.join("\n", out);
+        }
+    }
+}

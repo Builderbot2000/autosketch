@@ -50,7 +50,7 @@ The turn's end is the authoritative signal. A request is **concluded** when the 
 
 ### Stop
 
-`[Stop]` on the status line, or `/autosketch stop` (`/<alias> stop`), op level 2, the request's own player or any op:
+`[Stop]` on the status line, `/autosketch stop` (`/<alias> stop`), or Ctrl+C in the console with nothing selected (`21`, *Keys*: it sends the running request's own `[Stop]` action; console step C2), op level 2, the request's own player or any op:
 
 1. The MCP marks the request **stopping** and answers at once (the line turns "■ Stopping…").
 2. **Work in flight is cancelled where we own it:** a running `run_script` or procedure is aborted between steps, and a long world read or patch is cancelled. The mod drops the patches it hasn't started and finishes the one in progress, as on a disconnect (`13`, *Disconnect*), so the world is never left half-way through a patch.

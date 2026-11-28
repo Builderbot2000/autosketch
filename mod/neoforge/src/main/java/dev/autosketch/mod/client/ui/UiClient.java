@@ -152,10 +152,13 @@ public final class UiClient {
 
     static void dispatch(Frame f) throws ProtocolException {
         // 19: a status line (chat kind status), and 18's question lines (chat) and choices.answered
-        // (piece 7, *Folding*), are the relayed frames that aren't ui.* messages.
+        // (piece 7, *Folding*), are the relayed frames that aren't ui.* messages; for a console client
+        // (21, *Output routing*) every chat, the MCP's notice and a command-sent prompt's prompt.result too.
         Record m = dev.autosketch.mod.protocol.RequestMessages.isStatus(f) ? dev.autosketch.mod.protocol.RequestMessages.Status.decode(f)
                 : f.type().equals("chat") ? dev.autosketch.mod.protocol.Messages.Chat.decode(f)
                 : f.type().equals("choices.answered") ? dev.autosketch.mod.protocol.Messages.ChoicesAnswered.decode(f)
+                : f.type().equals("notice") ? dev.autosketch.mod.protocol.Messages.Notice.decode(f)
+                : f.type().equals("prompt.result") ? dev.autosketch.mod.protocol.Messages.PromptResult.decode(f)
                 : UiMessages.decode(f);
         counts.merge(f.type(), 1, Integer::sum);
         if (m instanceof UiResult r) {

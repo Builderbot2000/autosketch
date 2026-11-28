@@ -7,7 +7,9 @@ import dev.autosketch.mod.client.ui.LinkState;
 import dev.autosketch.mod.client.ui.UiClient;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
+import dev.autosketch.mod.ui.UiNetwork;
+import dev.autosketch.mod.ui.relay.ConsoleClients;
+import dev.autosketch.mod.ui.relay.UiPayload;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -26,8 +28,9 @@ import org.slf4j.Logger;
  * on every change) into the model, forgets everything on leaving the world, and reports a console key
  * that shares its key with another binding ({@link #keyConflicts}).
  *
- * <p>Sending is the next step's (C2): Enter and Shift+Tab go through {@link #setSender} and
- * {@link #setModeSender}, which until then only keep the prompt in the history and change the footer.
+ * <p>Enter, Shift+Tab, Ctrl+C and the transcript are {@link ConsoleTranscript}'s (C2). The client
+ * half lists the {@code console} marker in its hello on the UI channel ({@link #sendHello}), so the
+ * server half relays agent output here instead of printing it in chat.
  * A second client entry point of the mod, as {@code OverlayClient} is. Client thread.
  */
 @Mod(value = Autosketch.MOD_ID, dist = Dist.CLIENT)
@@ -35,20 +38,20 @@ public final class ConsoleClient {
     private static final Logger LOG = LogUtils.getLogger();
     private static final ConsoleModel MODEL = new ConsoleModel();
 
-    /** C1's stand-in for sending: the prompt shows in the transcript as not sent. */
-    private static Consumer<String> sender = text -> {
-        MODEL.add(new PlainEntry("> " + text));
-        MODEL.add(PlainEntry.dim("not sent: this console can't send prompts yet"));
-    };
-    /** C1's stand-in for {@code console.mode}: the footer follows at once. */
-    private static Consumer<String> modeSender = MODEL::setMode;
+    /** Whether this client half lists the {@code console} marker in its hello (21, *Output routing*); on unless a test turns it off. */
+    private static boolean marker = true;
 
     public ConsoleClient(IEventBus modBus) {
         modBus.addListener(ConsoleHud::register);
         UiClient.onAction("mode", ConsoleClient::onModeAction);
+        ConsoleTranscript.init();
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> sendHello());
         AutosketchKeys.on(AutosketchKeys.CONSOLE_FOCUS, ConsoleClient::focus);
         AutosketchKeys.on(AutosketchKeys.CONSOLE_TOGGLE, MODEL::toggle);
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> MODEL.reset());
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
+            MODEL.reset();
+            ConsoleTranscript.reset();
+        });
         LinkState.addListener(s -> {
             if (s == LinkState.State.CONNECTED) reportKeyConflicts();
         });
@@ -58,9 +61,34 @@ public final class ConsoleClient {
         return MODEL;
     }
 
-    /** The {@code mode} client action: the player's request mode as the server half holds it. */
+    /** The {@code mode} client action: the player's request mode as the server half holds it (a transcript line only on a real change). */
     public static void onModeAction(String args) {
-        if (!MODEL.setMode(args)) LOG.debug("Autosketch console: ignoring mode action \"{}\"", args);
+        if (ConsoleModel.MODE_ORDER.contains(args.trim().toLowerCase(java.util.Locale.ROOT))) ConsoleTranscript.mode(args);
+        else LOG.debug("Autosketch console: ignoring mode action \"{}\"", args);
+    }
+
+    // ── the console marker (21, *Output routing*) ───────────────────────────────────────────────
+
+    /** Whether the client half lists {@code console} in its hello, so the server half relays agent output here and not to chat. */
+    public static boolean marker() {
+        return marker;
+    }
+
+    /**
+     * Turns the marker on or off and tells the server half at once (a new hello replaces the last).
+     * Off, this client gets agent output in chat as one without the console would (tests of the chat
+     * paths).
+     */
+    public static void setMarker(boolean on) {
+        marker = on;
+        sendHello();
+    }
+
+    /** The client half's hello on the UI channel ({@code UiPayload.HELLO}), once the channel is up after joining. */
+    static void sendHello() {
+        var conn = Minecraft.getInstance().getConnection();
+        if (conn == null || !conn.hasChannel(UiPayload.TYPE)) return;
+        UiNetwork.sendToServer(UiPayload.hello(marker ? List.of(ConsoleClients.FEATURE_CONSOLE) : List.of()));
     }
 
     /** {@code console_focus}: takes input, expanding the panel's view if it was collapsed. */
@@ -78,31 +106,30 @@ public final class ConsoleClient {
         MODEL.unfocus();
     }
 
-    /** Enter: an empty input leaves focus; otherwise the text is sent and kept in the history. */
+    /**
+     * Enter: with an open question, an empty input and a choice selected, answers with it; an empty
+     * input leaves focus; otherwise the text is sent (a typed answer is a prompt like any other) and
+     * kept in the history.
+     */
     static void submit() {
+        if (MODEL.input().text().isBlank() && ConsoleTranscript.answerSelected()) {
+            MODEL.input().clear();
+            if (!ConsoleSettings.bool(ConsoleSettings.KEEP_FOCUS)) unfocus();
+            return;
+        }
         if (MODEL.input().text().isBlank()) {
             MODEL.input().clear();
             unfocus();
             return;
         }
         String text = MODEL.take();
-        sender.accept(text);
+        ConsoleTranscript.prompt(text);
         if (!ConsoleSettings.bool(ConsoleSettings.KEEP_FOCUS)) unfocus();
     }
 
-    /** Shift+Tab: the next mode in 21's cycle. */
+    /** Shift+Tab: the next mode in 21's cycle, as {@code console.mode}; the footer follows the answer. */
     static void cycleMode() {
-        modeSender.accept(MODEL.nextMode());
-    }
-
-    /** C2: what Enter does with a prompt. */
-    public static void setSender(Consumer<String> s) {
-        sender = s;
-    }
-
-    /** C2: what Shift+Tab does with the next mode. */
-    public static void setModeSender(Consumer<String> s) {
-        modeSender = s;
+        ConsoleTranscript.cycleMode();
     }
 
     // ── key conflicts (21, *Keys*) ──────────────────────────────────────────────────────────────

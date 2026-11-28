@@ -8,6 +8,8 @@ import java.util.List;
  * the focused console's keys. Multi-line: Shift+Enter inserts a line break, and the text wraps to the
  * panel's width ({@link #lines}), shown up to {@link #MAX_ROWS} rows. ↑/↓ move between wrapped rows;
  * on the first or last row they report that history should take over ({@link #up}, {@link #down}).
+ * A selection runs from an anchor to the cursor ({@link #mark}, {@link #selectAll}): Ctrl+C copies it
+ * (21, *Keys*), and typing, Backspace or Delete replace it.
  * Plain Java with no game classes, so the panel and tests share it. Client thread.
  */
 public final class ConsoleInput {
@@ -45,6 +47,8 @@ public final class ConsoleInput {
 
     private String text = "";
     private int cursor;
+    /** The selection's other end, or -1 for none. */
+    private int anchor = -1;
 
     public String text() {
         return text;
@@ -62,6 +66,49 @@ public final class ConsoleInput {
     public void set(String value) {
         text = value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value;
         cursor = text.length();
+        anchor = -1;
+    }
+
+    // ── selection ───────────────────────────────────────────────────────────────────────────────
+
+    /** Before a cursor move: {@code extend} (Shift held) starts or keeps the selection, otherwise it goes. */
+    public void mark(boolean extend) {
+        if (!extend) anchor = -1;
+        else if (anchor < 0) anchor = cursor;
+    }
+
+    /** Ctrl+A: the whole text. */
+    public void selectAll() {
+        anchor = 0;
+        cursor = text.length();
+    }
+
+    public boolean hasSelection() {
+        return anchor >= 0 && anchor != cursor;
+    }
+
+    /** The selection's {@code [start, end)}, or the cursor twice when there is none. */
+    public int[] selection() {
+        return hasSelection() ? new int[] {Math.min(anchor, cursor), Math.max(anchor, cursor)} : new int[] {cursor, cursor};
+    }
+
+    /** The selected text, empty when there is none. */
+    public String selected() {
+        int[] s = selection();
+        return text.substring(s[0], s[1]);
+    }
+
+    /** Removes the selected text; false when nothing was selected. */
+    private boolean deleteSelection() {
+        if (!hasSelection()) {
+            anchor = -1;
+            return false;
+        }
+        int[] s = selection();
+        text = text.substring(0, s[0]) + text.substring(s[1]);
+        cursor = s[0];
+        anchor = -1;
+        return true;
     }
 
     public void clear() {
@@ -76,6 +123,7 @@ public final class ConsoleInput {
             if (c == '\r') continue;
             if (c == '\n' || c == '\t' || c >= ' ') clean.append(c == '\t' ? ' ' : c);
         }
+        deleteSelection();
         int room = MAX_LENGTH - text.length();
         if (room <= 0) return;
         String add = clean.length() > room ? clean.substring(0, room) : clean.toString();
@@ -88,13 +136,13 @@ public final class ConsoleInput {
     }
 
     public void backspace() {
-        if (cursor == 0) return;
+        if (deleteSelection() || cursor == 0) return;
         text = text.substring(0, cursor - 1) + text.substring(cursor);
         cursor--;
     }
 
     public void delete() {
-        if (cursor >= text.length()) return;
+        if (deleteSelection() || cursor >= text.length()) return;
         text = text.substring(0, cursor) + text.substring(cursor + 1);
     }
 
@@ -121,6 +169,11 @@ public final class ConsoleInput {
         List<String> out = new ArrayList<>();
         for (int[] r : rowsOf(w, width)) out.add(text.substring(r[0], r[1]));
         return out;
+    }
+
+    /** Each wrapped row's {@code [start, end)} offsets into the text (as {@link #lines}). */
+    public List<int[]> rowRanges(Wrapper w, int width) {
+        return rowsOf(w, width);
     }
 
     /** The row the cursor is on. */

@@ -94,7 +94,7 @@ public final class ConsoleClient {
     /** {@code console_focus}: takes input, expanding the panel's view if it was collapsed. */
     public static void focus() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null) return;
+        if (mc.screen != null || mc.player == null) return;
         MODEL.focus();
         mc.setScreen(new ConsoleScreen());
     }
@@ -108,8 +108,11 @@ public final class ConsoleClient {
 
     /**
      * Enter: with an open question, an empty input and a choice selected, answers with it; an empty
-     * input leaves focus; otherwise the text is sent (a typed answer is a prompt like any other) and
-     * kept in the history.
+     * input leaves focus; a line starting with {@code /} runs as a slash command ({@link ConsoleCommands})
+     * and keeps focus;
+     * otherwise the text is sent (a typed answer is a prompt like any other) and kept in the history.
+     * In the locked states (no MCP, or one too old: 21, *Slash commands*) a prompt isn't sent: the
+     * draft stays, focus stays, and a line says why, as the footer does.
      */
     static void submit() {
         if (MODEL.input().text().isBlank() && ConsoleTranscript.answerSelected()) {
@@ -122,9 +125,29 @@ public final class ConsoleClient {
             unfocus();
             return;
         }
+        if (ConsoleCommands.isCommand(MODEL.input().text())) {
+            String line = MODEL.take();
+            ConsoleCommands.clear();
+            // Focus stays: a command's answer comes at once and is there to be read (21, *Decisions of the build*, C3).
+            ConsoleCommands.run(line);
+            return;
+        }
+        if (ConsoleCommands.locked()) {
+            MODEL.add(PlainEntry.dim("Not sent: " + lockReason() + "; /status, /help and /cls still work"));
+            return;
+        }
         String text = MODEL.take();
         ConsoleTranscript.prompt(text);
         if (!ConsoleSettings.bool(ConsoleSettings.KEEP_FOCUS)) unfocus();
+    }
+
+    /** Why prompts are locked, for the footer and the refusal (16, *Mod side*), or null while connected. */
+    public static @org.jetbrains.annotations.Nullable String lockReason() {
+        return switch (LinkState.get()) {
+            case CONNECTED -> null;
+            case TOO_OLD -> "the Autosketch MCP is too old for the console; update the Autosketch MCP server";
+            case OFFLINE -> "the Autosketch MCP isn't connected";
+        };
     }
 
     /** Shift+Tab: the next mode in 21's cycle, as {@code console.mode}; the footer follows the answer. */
@@ -139,8 +162,8 @@ public final class ConsoleClient {
      * conflicting context, so one press fires both. (NeoForge's key-binding screen also marks a
      * modifier-less binding of the same key in game, such as {@code console_focus} against
      * {@code console_toggle}; its key lookup fires only the Shift binding while Shift is held, so that
-     * pair isn't a conflict here.) Empty when there are none or a console key is unbound. Shown in the
-     * transcript on joining (until the console's {@code /status}, C3, lists it) and logged.
+     * pair isn't a conflict here.) Empty when there are none or a console key is unbound. Logged when
+     * the link connects and listed by the console's {@code /status} ({@link ConsoleCommands}).
      */
     public static List<String> keyConflicts() {
         Minecraft mc = Minecraft.getInstance();
@@ -166,9 +189,6 @@ public final class ConsoleClient {
     }
 
     private static void reportKeyConflicts() {
-        for (String line : keyConflicts()) {
-            LOG.warn("Autosketch console: {}", line);
-            MODEL.update("key-conflict:" + line, new PlainEntry("Key conflict: " + line + ". Rebind it in Options → Controls → Key Binds.", PlainEntry.WARN, "key-conflict:" + line));
-        }
+        for (String line : keyConflicts()) LOG.warn("Autosketch console: {}", line);
     }
 }

@@ -11,6 +11,7 @@
     }
   ],
   "results": {
-    "choices.pick": { "ok": true, "result": { "request": 21 } }
+    "choices.pick": { "ok": true, "result": { "request": 21 } },
+    "test.open": { "ok": true, "result": {} }
   }
 }

@@ -131,6 +131,15 @@ public final class ConsoleInput {
         cursor += add.length();
     }
 
+    /** Replaces {@code [start, end)} with {@code s} and puts the cursor after it (Tab accepting a completion). */
+    public void replace(int start, int end, String s) {
+        int a = Math.max(0, Math.min(start, text.length())), b = Math.max(a, Math.min(end, text.length()));
+        anchor = -1;
+        text = text.substring(0, a) + text.substring(b);
+        cursor = a;
+        insert(s);
+    }
+
     public void newline() {
         insert("\n");
     }

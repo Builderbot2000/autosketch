@@ -99,7 +99,7 @@ Bindings follow the usual practice for mods used in large packs: their own categ
 | Open Autosketch menu | `Home` (free in Craftoria; navigation keys don't move between keyboard layouts as letters and punctuation do) | in game |
 | Toggle HUD, toggle job volumes, toggle change flashes, toggle ghosts | unbound | in game |
 | Open settings, open library, open replay list | unbound | in game |
-| Console: focus (type in it), expand or collapse (`21`, *Keys*) | `'` and Shift+`'` (`console_focus`, `console_toggle`; free in Craftoria, where grave is FTB Ultimine's) | in game |
+| Console: focus (type in it), expand or collapse (`21`, *Keys*) | `'` and Shift+`'` (`console_focus`, `console_toggle`; free in Craftoria, where grave is FTB Ultimine's) | in game; `console_focus` also offline and with a too-old MCP, the one binding exempt from the lock line, so the console's footer can say why prompts are locked and its `/status`, `/help` and `/cls` run (`21`, *Slash commands*) |
 | Replay: step back / forward | `←` / `→` (scroll also steps) | replay only |
 | Replay: play / pause | `Space` | replay only |
 | Replay: slower / faster | `↓` / `↑` | replay only |

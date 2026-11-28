@@ -121,7 +121,7 @@ public final class ConsoleTranscript {
     /** Any chat but a status line: activity into its row, a reply, or a question's part. */
     public static void chat(Messages.Chat c, long actionId) {
         if (c.question() != null) questionPart(c);
-        else if (c.reply()) reply(c);
+        else if (c.reply()) reply(c, actionId);
         else activity(c);
     }
 
@@ -136,9 +136,9 @@ public final class ConsoleTranscript {
         show(c.request(), r);
     }
 
-    static void reply(Messages.Chat c) {
+    static void reply(Messages.Chat c, long actionId) {
         Messages.ChatAction a = c.action();
-        ConsoleEntries.Reply e = new ConsoleEntries.Reply(c.lines(), a == null ? -1 : a.line());
+        ConsoleEntries.Reply e = new ConsoleEntries.Reply(c.lines(), a == null ? -1 : a.line(), actionId);
         boolean collapsed = model().state() == ConsoleModel.State.COLLAPSED;
         model().add(e);
         if (collapsed) model().peek(e.firstLine(), Util.getMillis());
@@ -290,11 +290,23 @@ public final class ConsoleTranscript {
         ConsoleEntries.Question q = openQuestion();
         ConsoleEntries.Choice c = q == null ? null : q.choice(q.selected());
         if (c == null) return false;
+        send(c);
+        return true;
+    }
+
+    /** A click on a choice of an open question: marks it and sends its pick. */
+    public static void pick(ConsoleEntries.Question q, ConsoleEntries.Choice c) {
+        ConsoleEntries.Question now = QUESTIONS.get(q.id());
+        if (now == null || !now.open()) return;
+        put(now.with(now.choices(), now.closing(), c.index(), now.answered()));
+        send(c);
+    }
+
+    private static void send(ConsoleEntries.Choice c) {
         UiClient.request(c.kind(), c.args().deepCopy(), r -> {
             if (r.ok()) model().add(PlainEntry.dim("Answer sent to the agent"));
             else model().add(PlainEntry.dim(r.message() == null ? "Not sent: " + r.error() : bare(r.message())));
         });
-        return true;
     }
 
     /** Ctrl+O: activity in full under each row, or folded to the latest line. */

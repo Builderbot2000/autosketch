@@ -14,6 +14,7 @@ import dev.autosketch.mod.protocol.Json;
 import dev.autosketch.mod.protocol.Messages;
 import dev.autosketch.mod.protocol.ProtocolException;
 import dev.autosketch.mod.prompt.ChatRules.LogMode;
+import dev.autosketch.mod.ui.relay.ConsoleClients;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -123,8 +124,59 @@ public final class InGamePrompts {
     // ── asking ────────────────────────────────────────────────────────────────────────────────
 
     private static final AtomicLong IDS = new AtomicLong();
-    /** Prompts awaiting their {@code prompt.result}: id → asking player. */
-    private static final Map<Long, UUID> PENDING = new ConcurrentHashMap<>();
+    /** Prompts awaiting their {@code prompt.result}: id → asking player and where the answer goes. */
+    private static final Map<Long, Pending> PENDING = new ConcurrentHashMap<>();
+
+    private record Pending(UUID player, Answer answer) {}
+
+    /**
+     * Where one request's outcome goes (21, *Wire*): for a command, the action bar ({@link #COMMAND});
+     * for the console's {@code console.prompt}, its {@code ui.result} ({@code ConsoleRequests}).
+     */
+    public interface Answer {
+        /** Not sent: {@code reason} is {@code no_link} or {@code unsupported_mode}; {@code line} is the action-bar text for it. */
+        void refused(ServerPlayer player, String reason, Component line);
+
+        /** Sent to the MCP as prompt {@code id}. */
+        void sent(ServerPlayer player, long id);
+
+        /** The MCP's {@code prompt.result} for it ({@code frame} as received). */
+        void result(ServerPlayer player, Messages.PromptResult result, Frame frame);
+    }
+
+    /**
+     * A command's answer: refusals and {@code asking the agent…} on the action bar (the command's own
+     * feedback), and the delivery result there too, except for a console client, which gets the
+     * {@code prompt.result} relayed whole instead (21, *Output routing*).
+     */
+    public static final Answer COMMAND = new Answer() {
+        @Override
+        public void refused(ServerPlayer player, String reason, Component line) {
+            out.actionBar(player, line);
+        }
+
+        @Override
+        public void sent(ServerPlayer player, long id) {
+            out.actionBar(player, Component.literal("Autosketch: asking the agent…").withStyle(ChatFormatting.GRAY));
+        }
+
+        @Override
+        public void result(ServerPlayer player, Messages.PromptResult r, Frame frame) {
+            if (ConsoleClients.relay(player, frame)) return;
+            // 19, *Queueing*: a queued prompt is neither delivered nor refused; its status line follows.
+            if (r.queued()) {
+                out.actionBar(player, Component.literal(queuedText(r.position())).withStyle(ChatFormatting.YELLOW));
+                return;
+            }
+            boolean delivered = r.delivered();
+            out.actionBar(player, Component.literal(ChatRules.resultText(delivered, r.reason())).withStyle(delivered ? ChatFormatting.GREEN : ChatFormatting.RED));
+        }
+    };
+
+    /** Stops waiting for prompt {@code id}'s result (the console answered it itself, the bridge went away). */
+    public static void forget(long id) {
+        PENDING.remove(id);
+    }
 
     public static long nextId() {
         return IDS.incrementAndGet();
@@ -156,30 +208,40 @@ public final class InGamePrompts {
      * ({@link #select}). Otherwise as {@link #request(ServerPlayer, String, String, Bridge)}.
      */
     public static int request(ServerPlayer player, String text, Bridge bridge) {
+        return request(player, text, bridge, COMMAND);
+    }
+
+    /** As {@link #request(ServerPlayer, String, Bridge)}, with the outcome going to {@code answer} (the console's {@code console.prompt}). */
+    public static int request(ServerPlayer player, String text, Bridge bridge, Answer answer) {
         RequestMode mode = PlayerModes.get(player);
-        return mode == RequestMode.SELECT ? select(player, text, bridge) : request(player, mode.id(), text, bridge);
+        return mode == RequestMode.SELECT ? request(player, "select", text, bridge, selectGrant(player), answer) : request(player, mode.id(), text, bridge, () -> {}, answer);
     }
 
     /** As {@link #request(ServerPlayer, String, String, Bridge)}, running {@code beforeSend} (the select grant) only once the request may go out. */
     public static int request(ServerPlayer player, String mode, String text, Bridge bridge, Runnable beforeSend) {
+        return request(player, mode, text, bridge, beforeSend, COMMAND);
+    }
+
+    /** The request path every in-game prompt takes; its outcome goes to {@code answer}. */
+    public static int request(ServerPlayer player, String mode, String text, Bridge bridge, Runnable beforeSend, Answer answer) {
         long id = nextId();
         if (!bridge.connected()) {
-            out.actionBar(player, refusal("no_link"));
+            answer.refused(player, "no_link", refusal("no_link"));
             return 0;
         }
         BridgeSession session = bridge.session();
         if (session == null || !session.modes().contains(mode)) {
-            out.actionBar(player, Component.literal(unsupportedText(mode)).withStyle(ChatFormatting.RED));
+            answer.refused(player, "unsupported_mode", Component.literal(unsupportedText(mode)).withStyle(ChatFormatting.RED));
             return 0;
         }
         beforeSend.run();
-        PENDING.put(id, player.getUUID());
+        PENDING.put(id, new Pending(player.getUUID(), answer));
         if (!bridge.send(prompt(id, player, text, AutosketchConfig.get().prompts.targetReach, mode))) {
             PENDING.remove(id);
-            out.actionBar(player, refusal("no_link"));
+            answer.refused(player, "no_link", refusal("no_link"));
             return 0;
         }
-        out.actionBar(player, Component.literal("Autosketch: asking the agent…").withStyle(ChatFormatting.GRAY));
+        answer.sent(player, id);
         return 1;
     }
 
@@ -211,7 +273,11 @@ public final class InGamePrompts {
      * grants nothing. Empty text means the crosshair block is the starting point.
      */
     public static int select(ServerPlayer player, String text, Bridge bridge) {
-        return request(player, "select", text, bridge, () -> selectGrant.grant(player.level().dimension(), BlockPos.containing(player.position())));
+        return request(player, "select", text, bridge, selectGrant(player));
+    }
+
+    private static Runnable selectGrant(ServerPlayer player) {
+        return () -> selectGrant.grant(player.level().dimension(), BlockPos.containing(player.position()));
     }
 
     /**
@@ -266,21 +332,15 @@ public final class InGamePrompts {
         return "Autosketch: queued behind the running request (" + (position == null ? "in" : "#" + position + " in") + " your queue; /autosketch queue)";
     }
 
-    /** Handles {@code prompt.result}: the delivery result on the asking player's action bar. */
+    /** Handles {@code prompt.result}: to the request's {@link Answer} (the asking player's action bar, or their console). */
     public static void onResult(JsonObject h, MinecraftServer server) throws ProtocolException {
-        Messages.PromptResult r = Messages.PromptResult.decode(new Frame(h));
-        UUID who = PENDING.remove(r.id());
-        if (who == null) return;
-        ServerPlayer player = server.getPlayerList().getPlayer(who);
+        Frame f = new Frame(h);
+        Messages.PromptResult r = Messages.PromptResult.decode(f);
+        Pending q = PENDING.remove(r.id());
+        if (q == null) return;
+        ServerPlayer player = server.getPlayerList().getPlayer(q.player());
         if (player == null) return;
-        // 19, *Queueing*: a queued prompt is neither delivered nor refused; its status line follows.
-        if (r.queued()) {
-            out.actionBar(player, Component.literal(queuedText(r.position())).withStyle(ChatFormatting.YELLOW));
-            return;
-        }
-        boolean delivered = r.delivered();
-        Component text = Component.literal(ChatRules.resultText(delivered, r.reason())).withStyle(delivered ? ChatFormatting.GREEN : ChatFormatting.RED);
-        out.actionBar(player, text);
+        q.answer().result(player, r, f);
     }
 
     // ── chat ──────────────────────────────────────────────────────────────────────────────────
@@ -317,6 +377,11 @@ public final class InGamePrompts {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (!p.hasPermissions(CommandExtension.OP_LEVEL)) continue;
             if (!ChatRules.visible(logMode(p), p.getUUID(), target, reply)) continue;
+            // 21, *Output routing*: a console client gets every chat whole, printed nowhere.
+            if (ConsoleClients.relay(p, relayed(chat, actionId))) {
+                reached++;
+                continue;
+            }
             // 18, piece 7, *Folding*: a question's lines go to the client half, which adds and later folds them.
             if (reply && chat.question() != null && ChoiceLines.relay(p, chat, actionId)) {
                 reached++;
@@ -326,6 +391,13 @@ public final class InGamePrompts {
             reached++;
         }
         return reached;
+    }
+
+    /** A chat as relayed to a client half: with its action's {@code /autosketch action} number ({@link ChoiceLines#ACTION_ID}) when it has one. */
+    static Frame relayed(Messages.Chat chat, long actionId) {
+        Frame f = chat.encode();
+        if (chat.action() != null) f.header().addProperty(ChoiceLines.ACTION_ID, actionId);
+        return f;
     }
 
     // ── clickable reply lines (17, piece 3) ───────────────────────────────────────────────────

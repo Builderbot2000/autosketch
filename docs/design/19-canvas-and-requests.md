@@ -31,6 +31,7 @@ Each delivered in-game request gets **one status line** in the player's chat, se
 ```
 
 - **Updated in place** by the client half: the line is kept by a request id and replaced when it changes, at most once a second, plus at once on every state change. Vanilla chat can't edit a line, but the client half owns the lines it adds, so it can. A client without the client half gets a new plain line on each state change (working, done, stopped, queued, delivered) instead of a rewrite, and a `/autosketch stop` hint in place of the button.
+- **Console clients** (`21`, *Output routing*; console set step S1): the server half sends the status line whole to every client half as before and prints nothing for it; for a client half with the console, the row lives in the console instead of chat (the client half's side, C2). The other agent output for that player goes the same way.
 - **States:** `working` (delivered, turn running), `done` (the turn ended), `stopped` (the player stopped it, and the turn has since ended), `queued`. `stopping` is shown between the stop and the turn's end ("■ Stopping…"). Counts are measurements: calls, elapsed time. The line says nothing about what the work means.
 - **The HUD** (`16`) shows the same state on its request line, and the queue length.
 - Sent as a new `chat` kind `status` carrying `request`, `state`, `text`, `calls`, `elapsedMs`, and `actions` (clickable `ui.request`s, as `17`'s reply actions). Feature `requests` in both hellos. Without it, the mod gets plain `chat` lines.

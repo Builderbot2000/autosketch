@@ -26,10 +26,14 @@ import net.minecraft.resources.ResourceLocation;
  *   <li>{@link #OUTLINES} (server to client): {@code data} is the player's volume outlines in UTF-8
  *       JSON ({@code feedback.VolumeOutlines}; 18, piece 8), sent whole whenever what
  *       {@code Feedback} would draw changes. Mod-internal like the actions.
+ *   <li>{@link #HELLO} (client to server): {@code data} is the client half's features in UTF-8,
+ *       separated by spaces (21, *Output routing*: {@code console}), sent once the channel is up
+ *       after joining. A client half that never sends it has none ({@link ConsoleClients}).
+ *       Mod-internal like the actions.
  * </ul>
  */
 public record UiPayload(byte op, long id, int part, int parts, byte[] data) implements CustomPacketPayload {
-    public static final byte FRAME = 0, REQUEST = 1, LINK = 2, CLIENT_ACTION = 3, OUTLINES = 4;
+    public static final byte FRAME = 0, REQUEST = 1, LINK = 2, CLIENT_ACTION = 3, OUTLINES = 4, HELLO = 5;
 
     /** Requests from the client stay small; vanilla limits serverbound custom payloads to 32 KiB. */
     public static final int MAX_REQUEST_BYTES = 30_000;
@@ -57,6 +61,11 @@ public record UiPayload(byte op, long id, int part, int parts, byte[] data) impl
     /** The player's volume outlines: {@code VolumeOutlines} JSON. */
     public static UiPayload outlines(String json) {
         return new UiPayload(OUTLINES, 0, 0, 0, json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The client half's features ({@link #HELLO}), e.g. {@code console}. */
+    public static UiPayload hello(java.util.Collection<String> features) {
+        return new UiPayload(HELLO, 0, 0, 0, String.join(" ", features).getBytes(StandardCharsets.UTF_8));
     }
 
     /** A client's request: its header JSON. */

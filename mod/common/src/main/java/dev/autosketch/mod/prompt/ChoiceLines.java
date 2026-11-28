@@ -34,9 +34,7 @@ public final class ChoiceLines {
 
     /** Hands one question's chat to a player's client half; false when their client lacks the channel (the caller prints it). */
     static boolean relay(ServerPlayer p, Messages.Chat chat, long actionId) {
-        Frame f = chat.encode();
-        if (chat.action() != null) f.header().addProperty(ACTION_ID, actionId);
-        return relay.relay(p, f);
+        return relay.relay(p, InGamePrompts.relayed(chat, actionId));
     }
 
     /** Handles {@code choices.answered}: relayed to each op's client half. Returns how many it reached. */

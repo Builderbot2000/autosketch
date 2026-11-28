@@ -30,7 +30,7 @@ public final class ActionBarHoldClientTests {
             // By slot, as the air-mode setup does: the server learns of the new slot a tick after the command.
             s.player().getInventory().selected = 0;
             s.command("item replace entity @s hotbar.0 with minecraft:blaze_rod");
-            s.command("autosketch mode work");
+            s.wandMode("work");
         });
         s.waitUntil("the server sees the wand in hand", () -> s.onServer(server -> Wand.isWand(s.serverPlayer(server).getMainHandItem())), 100);
         // The mode command's own line holds the server's repeat back for 60 ticks; wait that out, so the

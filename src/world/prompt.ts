@@ -316,15 +316,20 @@ export class InGameRequests implements InGameReplies {
     if (a.switchMode && a.mode) this.checkSwitch(id, a.mode, a.player);
     if (a.switchMode && a.mode && open) this.switchMode(id!, a.mode);
     await this.opts.notify(this.remind(a.text), { ...(id !== null ? { request: String(id) } : {}), player: a.player.name });
-    if (a.choice) this.foldChoices(a.choice.id, a.choice.index);
+    if (a.choice) this.foldChoices(a.choice.id, a.choice.index, a.switchMode && a.mode ? { mode: a.mode, player: a.player } : undefined);
     if (id === null) return;
     this.resume(id, a.player, a.mode ?? this.heldOn(id) ?? "build", a.question);
     if (!open) this.opts.log?.(`in-game ${a.mode ?? "build"} request ${id} reopened by ${a.player.name}'s answer`);
   }
 
-  /** Question `id` was answered with choice `index`: the client half folds its choice lines (`18`, piece 7, *Folding*; the bridge drops it for a mod that doesn't). */
-  private foldChoices(id: string, index: number): void {
-    this.link.bridge.send({ type: "choices.answered", question: id, index });
+  /**
+   * Question `id` was answered with choice `index`: the client half folds its choice lines (`18`,
+   * piece 7, *Folding*; the bridge drops it for a mod that doesn't). A choice that switched the
+   * request's mode names the mode and the player who took it, and the mod sets that player's mode
+   * setting to it (`21`, *Part A*): the player's pick is the player's permission.
+   */
+  private foldChoices(id: string, index: number, switched?: { mode: RequestMode; player: PlayerRef }): void {
+    this.link.bridge.send({ type: "choices.answered", question: id, index, ...(switched ? { mode: switched.mode, player: switched.player.uuid } : {}) });
   }
 
   /** The mode held on request `id`, if it is the held one. */
@@ -440,7 +445,7 @@ export class InGameRequests implements InGameReplies {
       return true;
     }
     this.link.bridge.send({ type: "prompt.result", id: m.id, delivered: true });
-    this.foldChoices(q.id, n - 1);
+    this.foldChoices(q.id, n - 1, to ? { mode: to, player: m.player } : undefined);
     // As a click: the question's request is working again while the agent takes the answer.
     if (q.request !== null) this.resume(q.request, m.player, to ?? this.heldOn(q.request) ?? q.mode ?? "build", q.question);
     this.opts.log?.(`in-game request ${m.id} from ${m.player.name} taken as choice ${n} of ${q.id} (request ${q.request})`);

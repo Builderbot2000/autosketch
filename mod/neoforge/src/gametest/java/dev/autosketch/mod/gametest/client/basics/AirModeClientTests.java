@@ -30,7 +30,7 @@ public final class AirModeClientTests {
             // By slot, not weapon.mainhand: the server learns of the new slot a tick after the command.
             s.player().getInventory().selected = 0;
             s.command("item replace entity @s hotbar.0 with minecraft:blaze_rod");
-            s.command("autosketch mode work");
+            s.wandMode("work");
             s.command("autosketch air on");
             s.command("autosketch air reach 5");
         });

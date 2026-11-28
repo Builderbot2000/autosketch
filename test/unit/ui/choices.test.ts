@@ -330,6 +330,8 @@ describe("choices.pick and typed numbers (18, piece 7)", () => {
     expect(events.slice(before)[0]!.content).toBe('Choice answer from Dev (request 1) to "Plan ready.": [1] "Go ahead". The player\'s answer switched request 1 to build mode.');
     expect(inGame!.heldRequest).toBeUndefined();
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
+    // 21, *Part A*: the fold names the mode and the player, so the mod sets that player's setting too.
+    expect(host.folds).toEqual([{ type: "choices.answered", question: "q1", index: 0, mode: "build", player: HOST.uuid }]);
     expect((await call("clear", clear)).isError).toBeFalsy();
   });
 
@@ -341,9 +343,11 @@ describe("choices.pick and typed numbers (18, piece 7)", () => {
     await host.playerAsk(HOST, "2", {}, { mode: "plan" });
     expect(inGame!.heldRequest).toBeUndefined();
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
+    expect(host.folds).toEqual([{ type: "choices.answered", question: "q1", index: 1, mode: "build", player: HOST.uuid }]);
     await call("world_reply", { lines: ["Again?"], choices: ["yes", "no"] });
     await host.playerAsk(HOST, "1", {}, { mode: "plan" });
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
+    expect(host.folds.at(-1)).toEqual({ type: "choices.answered", question: "q2", index: 0 });
   });
 
   it("refuses a mode switch picked by someone other than the request's player, leaving the question open", async () => {

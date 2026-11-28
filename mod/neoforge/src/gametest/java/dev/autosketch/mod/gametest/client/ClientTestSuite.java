@@ -200,6 +200,11 @@ public final class ClientTestSuite {
         return f.get(10, TimeUnit.SECONDS);
     }
 
+    /** Sets the player's wand mode on the server, as cycling with the swap-hands key would (21 removed {@code /autosketch mode work|...}). */
+    public void wandMode(String name) throws Exception {
+        check(onServer(server -> dev.autosketch.mod.AutosketchMod.internals().wand().select(serverPlayer(server), name)), "no wand mode " + name);
+    }
+
     /** The server's copy of the local player; use only inside {@link #onServer}. */
     public ServerPlayer serverPlayer(MinecraftServer server) {
         return server.getPlayerList().getPlayer(player().getUUID());

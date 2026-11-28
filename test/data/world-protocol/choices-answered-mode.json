@@ -1,0 +1,11 @@
+{
+  "description": "Kev's pick of question q2's first choice switched its request to build: the lines fold and Kev's mode setting becomes build (21, Part A)",
+  "sender": "mcp",
+  "header": {
+    "type": "choices.answered",
+    "question": "q2",
+    "index": 0,
+    "mode": "build",
+    "player": "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+  }
+}

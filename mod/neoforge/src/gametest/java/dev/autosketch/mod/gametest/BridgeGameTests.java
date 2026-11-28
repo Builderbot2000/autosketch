@@ -107,7 +107,7 @@ public final class BridgeGameTests {
                     check(fs.get(0).type().equals("hello") && fs.get(1).type().equals("volumes"), "hello, then volumes: " + fs);
                     check(mcp.lastVolumes().work() == null, "no work volume yet");
                     seen[0] = mcp.volumes().size();
-                    VolumeGameTests.run(p, "autosketch mode work");
+                    VolumeGameTests.wandMode(p, "work");
                     VolumeGameTests.run(p, "autosketch pos1 " + VolumeGameTests.xyz(a));
                     VolumeGameTests.run(p, "autosketch pos2 " + VolumeGameTests.xyz(b));
                 })
@@ -119,7 +119,7 @@ public final class BridgeGameTests {
                 })
                 .thenWaitUntil(() -> check(mcp.volumes().size() == seen[0] + 2 && mcp.lastVolumes().context().equals(List.of(work.grow(4))), "volumes after context grow"))
                 .thenExecute(() -> {
-                    VolumeGameTests.run(p, "autosketch mode context");
+                    VolumeGameTests.wandMode(p, "context");
                     VolumeGameTests.run(p, "autosketch pos1 " + VolumeGameTests.xyz(a.offset(30, 0, 0)));
                     VolumeGameTests.run(p, "autosketch pos2 " + VolumeGameTests.xyz(a.offset(32, 2, 2)));
                     VolumeGameTests.run(p, "autosketch context add");
@@ -135,7 +135,7 @@ public final class BridgeGameTests {
                 .thenExecute(() -> {
                     check(AutosketchMod.internals().tickets().held().isEmpty(), "tickets released on unlink");
                     VolumeGameTests.run(p, "autosketch pos2 " + VolumeGameTests.xyz(b));
-                    VolumeGameTests.run(p, "autosketch mode work");
+                    VolumeGameTests.wandMode(p, "work");
                     VolumeGameTests.run(p, "autosketch pos1 " + VolumeGameTests.xyz(a));
                     VolumeGameTests.run(p, "autosketch pos2 " + VolumeGameTests.xyz(b));
                     check(!AutosketchMod.internals().tickets().held().isEmpty(), "relinked: tickets held again");

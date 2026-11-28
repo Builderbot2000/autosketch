@@ -155,17 +155,13 @@ export async function worldBlock(link: LiveLink, p: Vec3): Promise<string> {
 export async function setVolumes(r: Rcon, work: { min: Vec3; max: Vec3 }, reference: { min: Vec3; max: Vec3 } | undefined, link: LiveLink): Promise<void> {
   if (!link.bridge.connected) throw new Error("connect the MCP before marking volumes: the mod is locked while it is offline");
   await r.command("autosketch context clear");
-  await r.command("autosketch mode work");
   await r.command(`autosketch pos1 ${work.min.join(" ")}`);
   const out = await r.command(`autosketch pos2 ${work.max.join(" ")}`);
   if (!out.includes("work volume")) throw new Error(`setting the work volume failed: ${out}`);
   if (reference) {
-    await r.command("autosketch mode context");
-    await r.command(`autosketch pos1 ${reference.min.join(" ")}`);
-    await r.command(`autosketch pos2 ${reference.max.join(" ")}`);
-    const add = await r.command("autosketch context add");
+    // Without a player, pos1/pos2 always set the work volume and a context box is named whole (21 removed `mode work|context`).
+    const add = await r.command(`autosketch context add ${reference.min.join(" ")} ${reference.max.join(" ")}`);
     if (!add.includes("added")) throw new Error(`context add failed: ${add}`);
-    await r.command("autosketch mode work");
   }
   // RCON answers before the mod's `volumes` message reaches the MCP; a player can't be that fast.
   {

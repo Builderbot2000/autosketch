@@ -49,7 +49,7 @@ public final class VolumeOverlayClientTests {
         s.step("work 16x8x16 at the origin, context by default, outlines shown", () -> {
             start[0] = s.player().position();
             check(volumes().isEmpty(), "volumes before " + volumes());
-            s.command("autosketch mode work");
+            s.wandMode("work");
             s.command("autosketch pos1 0 -60 0");
             s.command("autosketch pos2 15 -53 15");
             s.command("autosketch show");

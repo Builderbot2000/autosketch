@@ -15,7 +15,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * The Cloth Config file in a running game (14, *Config across loaders*): it exists after start, and
  * an edit made while the server runs is read again, as NeoForge's config watcher did. Uses
- * {@code askAlias}, which is only read when commands register, so other tests aren't affected.
+ * {@code targetReach}, read only as a request goes out, and restores it within the same call on the
+ * server thread, so other tests aren't affected.
  */
 @GameTestHolder(Autosketch.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -33,17 +34,18 @@ public final class ConfigGameTests {
         Path file = Platform.get().configDir().resolve(AutosketchConfig.FILE);
         helper.assertTrue(Files.isRegularFile(file), "config/autosketch.toml written at start");
         String original = Files.readString(file, StandardCharsets.UTF_8);
-        helper.assertTrue(original.contains("\taskAlias = "), "the file has every key");
-        String before = AutosketchConfig.get().prompts.askAlias;
+        helper.assertTrue(original.contains("\ttargetReach = "), "the file has every key");
+        helper.assertTrue(!original.contains("askAlias"), "no askAlias since 21 removed it");
+        double before = AutosketchConfig.get().prompts.targetReach;
         try {
-            write(file, original.replaceFirst("\taskAlias = .*\n", "\taskAlias = \"zz\"\n"), 2_000);
+            write(file, original.replaceFirst("\ttargetReach = .*\n", "\ttargetReach = 77.5\n"), 2_000);
             AutosketchConfig.reloadIfChanged();
-            helper.assertTrue(AutosketchConfig.get().prompts.askAlias.equals("zz"), "the edit is read");
+            helper.assertTrue(AutosketchConfig.get().prompts.targetReach == 77.5, "the edit is read");
         } finally {
             write(file, original, 4_000);
             AutosketchConfig.reloadIfChanged();
         }
-        helper.assertTrue(AutosketchConfig.get().prompts.askAlias.equals(before), "restored");
+        helper.assertTrue(AutosketchConfig.get().prompts.targetReach == before, "restored");
         helper.succeed();
     }
 }

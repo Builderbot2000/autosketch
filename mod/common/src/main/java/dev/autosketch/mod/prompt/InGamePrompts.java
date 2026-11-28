@@ -140,14 +140,24 @@ public final class InGamePrompts {
     }
 
     /**
-     * {@code /autosketch ask|plan|build <text>} (13, B6): sends the request in that mode with its game
-     * context. With no MCP connected, the player hears {@code no_link} at once (13: "When the mod has
+     * {@code /autosketch ask|plan|build <text>} (13, B6; 21, *Sending*): sends the request in that mode
+     * with its game context, for this request only: the player's setting ({@link PlayerModes}) stays. With no MCP connected, the player hears {@code no_link} at once (13: "When the mod has
      * no connection at all, it tells the player no_link itself"); a mode the MCP's hello doesn't list
      * is refused here with {@code unsupported_mode}, and nothing is sent. Returns the command result
      * (1 sent, 0 not).
      */
     public static int request(ServerPlayer player, String mode, String text, Bridge bridge) {
         return request(player, mode, text, bridge, () -> {});
+    }
+
+    /**
+     * A request in the player's own mode (21, *Part A*, *Sending*; {@link PlayerModes}): the console's
+     * entry point. A player whose mode is {@code select} sends a select request, with its grant
+     * ({@link #select}). Otherwise as {@link #request(ServerPlayer, String, String, Bridge)}.
+     */
+    public static int request(ServerPlayer player, String text, Bridge bridge) {
+        RequestMode mode = PlayerModes.get(player);
+        return mode == RequestMode.SELECT ? select(player, text, bridge) : request(player, mode.id(), text, bridge);
     }
 
     /** As {@link #request(ServerPlayer, String, String, Bridge)}, running {@code beforeSend} (the select grant) only once the request may go out. */
@@ -205,9 +215,10 @@ public final class InGamePrompts {
     }
 
     /**
-     * {@code /autosketch done} (13, B6): ends the open read-only request ({@code ask}, {@code plan},
-     * {@code select}). Only the player lifts a read-only mode, so this is the in-game way to end one
-     * without sending a new request. Sends {@code prompt.close}, which the MCP answers with a notice on
+     * {@code /autosketch done} (13, B6; 21, *Changes to the read-only hold*): ends the open read-only
+     * request ({@code ask}, {@code plan}, {@code select}) and leaves the player's mode setting as it
+     * is. Only the player lifts a read-only mode, so this is the in-game way to end one without
+     * sending a new request. Sends {@code prompt.close}, which the MCP answers with a notice on
      * the player's action bar (it owns the request state, so it says whether one was open). Without a
      * connection the player hears {@code no_link}; an MCP whose hello doesn't list
      * {@code prompt.close} is too old for it, and the player is told to update it, with nothing sent.
@@ -234,6 +245,11 @@ public final class InGamePrompts {
 
     /** The action-bar text for {@code /autosketch done} to an MCP that doesn't list {@code prompt.close}. */
     public static final String DONE_UNSUPPORTED = "Autosketch: not sent: the Autosketch MCP server is too old for /autosketch done (update it; a new request also ends the open one)";
+
+    /** The action-bar text for {@code /autosketch mode <m>} when the MCP doesn't accept {@code m} (its hello doesn't list it). */
+    public static String modeRefusedText(String mode, RequestMode now) {
+        return "Autosketch: the Autosketch MCP server doesn't accept " + mode + " requests; the mode stays " + now.id();
+    }
 
     /** The action-bar text for a request mode the MCP doesn't accept (its hello doesn't list it). */
     public static String unsupportedText(String mode) {

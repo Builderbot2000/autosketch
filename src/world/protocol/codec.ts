@@ -287,7 +287,8 @@ function split(m: Message): { header: Record<string, unknown>; body: Uint8Array 
       };
     case "choices.answered":
       if (!m.question || !Number.isInteger(m.index) || m.index < 0) throw new ProtocolError("choices.answered: a question id and a choice index from 0");
-      return { header: { type: m.type, question: m.question, index: m.index }, body: none };
+      if ((m.mode === undefined) !== (m.player === undefined)) throw new ProtocolError("choices.answered: a mode switch names both mode and player");
+      return { header: { type: m.type, question: m.question, index: m.index, ...(m.mode !== undefined ? { mode: m.mode, player: m.player } : {}) }, body: none };
     case "ui.state": {
       const changed = <T>(k: string, v: T | null | undefined) => (m.full || v !== undefined ? { [k]: v ?? null } : {});
       if (m.full && m.removed?.length) throw new ProtocolError("ui.state: a full state removes nothing");
@@ -780,7 +781,9 @@ function decode(type: string, v: Fields, body: Uint8Array, sender: Sender): Mess
       const question = v.str("question"), index = v.int("index");
       if (!question) throw new ProtocolError("choices.answered: question must be non-empty");
       if (index < 0) throw new ProtocolError("choices.answered: index must be ≥ 0");
-      return { type, question, index };
+      if (v.has("mode") !== v.has("player")) throw new ProtocolError("choices.answered: a mode switch names both mode and player");
+      if (!v.has("mode")) return { type, question, index };
+      return { type, question, index, mode: v.oneOf("mode", REQUEST_MODES), player: uuid(v.str("player")) };
     }
     case "ui.state": {
       const players = v.players(), seq = v.id("seq"), full = v.bool("full");

@@ -915,13 +915,22 @@ public final class Messages {
     /**
      * {@code choices.answered}, MCP → mod (feature {@code choices.fold}; 18, piece 7, *Folding*):
      * question {@code question} was answered with choice {@code index} (from 0). Relayed to the client
-     * half, which folds the question's lines.
+     * half, which folds the question's lines. When taking the choice switched its request's mode (18,
+     * piece 7, *Mode switch*), {@code mode} is that mode and {@code player} the player who took it,
+     * whose mode setting the server half sets to it (21, *Part A*); both null otherwise.
      */
-    public record ChoicesAnswered(String question, int index) {
+    public record ChoicesAnswered(String question, int index, @Nullable String mode, @Nullable UUID player) {
+        /** An answer that switched no mode. */
+        public ChoicesAnswered(String question, int index) {
+            this(question, index, null, null);
+        }
+
         public Frame encode() {
             JsonObject h = Json.header("choices.answered");
             h.addProperty("question", question);
             h.addProperty("index", index);
+            if (mode != null) h.addProperty("mode", mode);
+            if (player != null) h.addProperty("player", player.toString());
             return new Frame(h);
         }
 
@@ -932,7 +941,11 @@ public final class Messages {
             if (q.isEmpty()) throw ProtocolException.badRequest(null, "question must be non-empty");
             int index = Json.reqInt(h, "index", null);
             if (index < 0) throw ProtocolException.badRequest(null, "index must be >= 0");
-            return new ChoicesAnswered(q, index);
+            String mode = Json.optString(h, "mode", null);
+            String p = Json.optString(h, "player", null);
+            if ((mode == null) != (p == null)) throw ProtocolException.badRequest(null, "a mode switch names both mode and player");
+            if (mode != null && !REQUEST_MODES.contains(mode)) throw ProtocolException.badRequest(null, "unknown mode " + mode);
+            return new ChoicesAnswered(q, index, mode, p == null ? null : parseUuid(p, null));
         }
     }
 

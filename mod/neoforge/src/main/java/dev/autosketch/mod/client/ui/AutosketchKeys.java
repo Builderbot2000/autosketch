@@ -27,7 +27,10 @@ import org.lwjgl.glfw.GLFW;
  * one block per silo (S the menu and screens, O and G the toggles, R the replay keys, the console's C).
  * Actions run on
  * the client tick, once per press, and only while {@link LinkState} is connected; otherwise a press
- * shows the lock's action-bar line (silo L) and does nothing.
+ * shows the lock's action-bar line (silo L) and does nothing. The one exception is
+ * {@code console_focus} ({@link #WORKS_LOCKED}): the console opens in the locked states so its
+ * footer can say why prompts can't go and {@code /status}, {@code /help} and {@code /cls} still run
+ * (21, *Slash commands*, locked states).
  *
  * <p>1.21.x: {@code KeyMapping}'s NeoForge constructor with an {@code IKeyConflictContext} and
  * {@code RegisterKeyMappingsEvent} are where a port looks first.
@@ -90,6 +93,9 @@ public final class AutosketchKeys {
 
     private static final Map<KeyMapping, List<Runnable>> actions = new ConcurrentHashMap<>();
 
+    /** Mappings whose actions run in the locked states too (21: the console's locked states). */
+    static final java.util.Set<KeyMapping> WORKS_LOCKED = java.util.Set.of(CONSOLE_FOCUS);
+
     /** Every mapping, in declaration order. */
     public static List<KeyMapping> all() {
         return List.copyOf(ALL);
@@ -112,7 +118,7 @@ public final class AutosketchKeys {
     static void tick(ClientTickEvent.Post e) {
         for (KeyMapping k : ALL) {
             while (k.consumeClick()) {
-                if (!LinkState.connected()) {
+                if (!LinkState.connected() && !WORKS_LOCKED.contains(k)) {
                     lockLine();
                     continue;
                 }

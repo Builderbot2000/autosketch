@@ -74,7 +74,13 @@ public final class ConsoleHud {
     private static volatile long drawnFrames;
     private static int lastVisible = 1;
     private static List<FormattedCharSequence> rowsCache = List.of();
+    /** For each cached row: its entry and the row's index within the entry. */
+    private static List<ConsoleEntry> rowEntries = List.of();
+    private static int[] rowIndex = new int[0];
     private static int rowsCacheChanges = -1, rowsCacheWidth = -1;
+    /** Where the focused panel drew its transcript rows last: x0, the first row's y, the row height, the first row's index, how many, the text width. */
+    private static int[] lastRows = null;
+    static final int COMPLETION_BG = 0xE0101010, COMPLETION_SELECTED = 0xFFFFD060;
 
     static void register(RegisterGuiLayersEvent e) {
         e.registerAboveAll(LAYER, ConsoleHud::render);
@@ -103,12 +109,14 @@ public final class ConsoleHud {
 
     // ── what shows ──────────────────────────────────────────────────────────────────────────────
 
-    /** What the console shows now: nothing offline, under F1, behind another screen or in replay. */
+    /** What the console shows now: unfocused, nothing in the locked states, under F1, behind another screen or in replay. */
     public static Shown shown() {
         Minecraft mc = Minecraft.getInstance();
         ConsoleModel m = ConsoleClient.model();
-        if (!LinkState.connected() || mc.player == null) return Shown.NONE;
+        if (mc.player == null) return Shown.NONE;
+        // Focused, the console shows in the locked states too, its footer saying why (21, *Slash commands*).
         if (mc.screen instanceof ConsoleScreen) return Shown.FOCUSED;
+        if (!LinkState.connected()) return Shown.NONE;
         if (mc.screen != null || mc.options.hideGui || ReplayClient.isOpen()) return Shown.NONE;
         return m.expanded() ? Shown.PANEL : Shown.ICON;
     }
@@ -121,6 +129,8 @@ public final class ConsoleHud {
 
     /** The footer (21, *Input line and footer*): the mode and its meaning, the queue count, the stop hint. */
     public static String footer(ConsoleModel m) {
+        String lock = ConsoleClient.lockReason();
+        if (lock != null) return "⏹ locked — " + lock + " · /status, /help and /cls work";
         StringBuilder b = new StringBuilder(MEANINGS.getOrDefault(m.mode(), m.mode() + " mode"));
         b.append(" · shift+tab to cycle");
         if (m.queued() > 0) b.append(" · ").append(m.queued()).append(" queued");
@@ -247,6 +257,7 @@ public final class ConsoleHud {
         g.fill(x0, y0, x1, y1, background(focused ? Math.min(100, opacity + 25) : opacity));
         int y = y0 + PAD;
         int start = rows.size() - visible - m.scroll();
+        if (focused) lastRows = new int[] {x0 + PAD, y, lh, start, visible, textW};
         for (int i = 0; i < visible; i++, y += lh) g.drawString(font, rows.get(start + i), x0 + PAD, y, TEXT, false);
         if (visible > 0) {
             y += 1;
@@ -254,6 +265,7 @@ public final class ConsoleHud {
             y += 2;
         }
         int ix = x0 + PAD + PROMPT;
+        int top = focused ? drawCompletions(g, font, x0 + PAD, y - 1, textW, lh) : y0;
         g.drawString(font, ">", x0 + PAD, y, focused ? TEXT : DIM, false);
         int colour = focused ? TEXT : DIM;
         List<int[]> ranges = m.input().rowRanges(wrap, iw);
@@ -279,7 +291,55 @@ public final class ConsoleHud {
             g.drawString(font, f, x0 + PAD, y, DIM, false);
             y += lh;
         }
-        drawn(focused ? Shown.FOCUSED : Shown.PANEL, new Rect(x0, y0, x1, y1));
+        drawn(focused ? Shown.FOCUSED : Shown.PANEL, new Rect(x0, Math.min(y0, top), x1, y1));
+    }
+
+    /**
+     * The completions (21, *Slash commands*) listed above the input, bottom edge at {@code bottom}:
+     * the window of {@link ConsoleCommands#SHOWN} around the selected one, which is marked. Returns the
+     * list's top edge (the bottom when nothing shows).
+     */
+    static int drawCompletions(GuiGraphics g, Font font, int x, int bottom, int width, int lh) {
+        List<ConsoleCommands.Item> items = ConsoleCommands.items();
+        if (items.isEmpty()) return bottom;
+        int first = ConsoleCommands.first(), n = Math.min(ConsoleCommands.SHOWN, items.size() - first);
+        int w = 0;
+        for (int i = first; i < first + n; i++) w = Math.max(w, font.width(items.get(i).text()));
+        w = Math.min(width, w + 2 * PAD + PROMPT);
+        int top = bottom - n * lh - 2;
+        g.fill(x, top, x + w, bottom, COMPLETION_BG);
+        for (int i = 0; i < n; i++) {
+            ConsoleCommands.Item it = items.get(first + i);
+            boolean sel = first + i == ConsoleCommands.selected();
+            int ry = top + 1 + i * lh;
+            g.drawString(font, fit(font, (sel ? "› " : "  ") + it.text(), w - PAD), x + PAD, ry, sel ? COMPLETION_SELECTED : DIM, false);
+        }
+        return top;
+    }
+
+    /**
+     * What a click at a GUI position on the focused panel's transcript does, or null: the row there
+     * asks its entry ({@link ConsoleEntry#click(Font, int, int)}).
+     */
+    public static @Nullable Runnable clickAt(Font font, int mx, int my) {
+        int[] r = lastRows;
+        if (r == null || mx < r[0] || mx >= r[0] + r[5] || my < r[1]) return null;
+        int i = (my - r[1]) / r[2];
+        if (i >= r[4]) return null;
+        int at = r[3] + i;
+        if (at < 0 || at >= rowEntries.size()) return null;
+        return rowEntries.get(at).click(font, r[5], rowIndex[at]);
+    }
+
+    /** The GUI position of transcript row {@code row} (an index into the rows of entry {@code e}) as last drawn focused, or null when not in view (tests click it). */
+    public static int @Nullable [] rowPosition(ConsoleEntry e, int row) {
+        int[] r = lastRows;
+        if (r == null) return null;
+        for (int i = 0; i < r[4]; i++) {
+            int at = r[3] + i;
+            if (at >= 0 && at < rowEntries.size() && rowEntries.get(at) == e && rowIndex[at] == row) return new int[] {r[0] + 2, r[1] + i * r[2] + r[2] / 2};
+        }
+        return null;
     }
 
     private static void drawn(Shown s, Rect r) {
@@ -292,7 +352,18 @@ public final class ConsoleHud {
     static List<FormattedCharSequence> transcriptRows(Font font, ConsoleModel m, int width) {
         if (m.changes() != rowsCacheChanges || width != rowsCacheWidth) {
             List<FormattedCharSequence> out = new ArrayList<>();
-            for (ConsoleEntry e : m.transcript()) out.addAll(e.rows(font, width));
+            List<ConsoleEntry> entries = new ArrayList<>();
+            List<Integer> index = new ArrayList<>();
+            for (ConsoleEntry e : m.transcript()) {
+                List<FormattedCharSequence> rows = e.rows(font, width);
+                for (int i = 0; i < rows.size(); i++) {
+                    entries.add(e);
+                    index.add(i);
+                }
+                out.addAll(rows);
+            }
+            rowEntries = entries;
+            rowIndex = index.stream().mapToInt(Integer::intValue).toArray();
             rowsCache = out;
             rowsCacheChanges = m.changes();
             rowsCacheWidth = width;

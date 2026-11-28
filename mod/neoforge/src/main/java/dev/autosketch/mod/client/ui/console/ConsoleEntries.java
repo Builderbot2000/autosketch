@@ -145,11 +145,16 @@ public final class ConsoleEntries {
     /**
      * The agent's reply (21, *Part C*): {@code Agent: } once at the top, then its paragraphs
      * ({@link ReplyText}) wrapped to the panel, bullets hanging, bold and code drawn. The line at
-     * {@code actionLine} (a reply's action, 17 piece 3) is underlined; clicking it is C3's.
+     * {@code actionLine} (a reply's action, 17 piece 3) is underlined, and clicking it while focused
+     * runs {@code /autosketch action <actionId>} as chat's click does ({@link ConsoleCommands#action}).
      */
-    public record Reply(List<String> lines, int actionLine) implements ConsoleEntry {
+    public record Reply(List<String> lines, int actionLine, long actionId) implements ConsoleEntry {
         public Reply {
             lines = List.copyOf(lines);
+        }
+
+        public Reply(List<String> lines, int actionLine) {
+            this(lines, actionLine, 0);
         }
 
         /** The paragraphs with whether each is the action's line. */
@@ -176,20 +181,35 @@ public final class ConsoleEntries {
 
         @Override
         public List<FormattedCharSequence> rows(Font font, int width) {
+            return layout(font, width, null);
+        }
+
+        /** The rows, and in {@code action} (when given) whether each row belongs to the action's line. */
+        private List<FormattedCharSequence> layout(Font font, int width, @Nullable List<Boolean> action) {
             List<FormattedCharSequence> out = new ArrayList<>();
             boolean first = true;
             for (Object[] pl : paragraphs()) {
                 ReplyText.Paragraph p = (ReplyText.Paragraph) pl[0];
                 MutableComponent body = spans(p, (Boolean) pl[1]);
+                int before = out.size();
                 if (first && !p.bullet()) out.addAll(wrap(font, Component.empty().append(ReplyText.agent()).append(body), width)); // siblings, so the body isn't bold
                 else if (p.bullet()) {
                     if (first) out.add(ReplyText.agent().getVisualOrderText()); // "Agent:" alone above a list
                     out.addAll(hang(font, Component.literal(ReplyText.BULLET).withStyle(ChatFormatting.WHITE), body, width));
                 } else out.addAll(wrap(font, body, width));
+                if (action != null) for (int i = before; i < out.size(); i++) action.add((Boolean) pl[1]);
                 first = false;
             }
             if (out.isEmpty()) out.add(ReplyText.agent().getVisualOrderText());
             return out;
+        }
+
+        @Override
+        public @Nullable Runnable click(Font font, int width, int row) {
+            if (actionLine < 0 || actionId <= 0) return null;
+            List<Boolean> action = new ArrayList<>();
+            layout(font, width, action);
+            return row >= 0 && row < action.size() && action.get(row) ? () -> ConsoleCommands.action(actionId) : null;
         }
 
         @Override
@@ -251,14 +271,29 @@ public final class ConsoleEntries {
                 out.addAll(hang(font, Component.literal("✔ ").withStyle(ChatFormatting.GREEN), Component.literal(text).withStyle(ChatFormatting.GRAY), width));
                 return out;
             }
-            for (Choice c : choices) {
-                boolean sel = c.index() == selected;
-                Style st = sel ? colour(SELECTED) : colour(LINK);
-                out.addAll(hang(font, Component.literal(sel ? "› " : "  ").withStyle(st), Component.literal(c.text()).withStyle(st), width));
-            }
+            for (Choice c : choices) out.addAll(choiceRows(font, c, width));
             if (closing != null) out.addAll(hang(font, Component.literal("  "), Component.literal(closing).withStyle(ChatFormatting.GRAY), width));
             if (out.isEmpty()) out.add(FormattedCharSequence.EMPTY);
             return out;
+        }
+
+        private List<FormattedCharSequence> choiceRows(Font font, Choice c, int width) {
+            boolean sel = c.index() == selected;
+            Style st = sel ? colour(SELECTED) : colour(LINK);
+            return hang(font, Component.literal(sel ? "› " : "  ").withStyle(st), Component.literal(c.text()).withStyle(st), width);
+        }
+
+        /** A click on an open question's choice answers with it, as the choice's line does in chat. */
+        @Override
+        public @Nullable Runnable click(Font font, int width, int row) {
+            if (!open()) return null;
+            int at = 0;
+            for (Choice c : choices) {
+                int n = choiceRows(font, c, width).size();
+                if (row >= at && row < at + n) return () -> ConsoleTranscript.pick(this, c);
+                at += n;
+            }
+            return null;
         }
 
         @Override

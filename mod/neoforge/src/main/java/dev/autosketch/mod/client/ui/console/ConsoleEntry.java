@@ -27,4 +27,13 @@ public interface ConsoleEntry {
     default @Nullable Runnable click() {
         return null;
     }
+
+    /**
+     * What a click on row {@code row} of the entry wrapped to {@code width} does while focused, or
+     * null (a reply's action line, a question's choice: only their own rows are clickable). By
+     * default the entry's {@link #click()}.
+     */
+    default @Nullable Runnable click(Font font, int width, int row) {
+        return click();
+    }
 }

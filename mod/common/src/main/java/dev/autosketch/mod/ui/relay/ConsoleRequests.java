@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -43,7 +44,8 @@ import org.jetbrains.annotations.Nullable;
  *   <li>{@code console.command {line}}: runs {@code /autosketch <line>} as the player through the
  *       server's dispatcher, with a command source whose feedback, and the lines the mod would put on
  *       the player's action bar meanwhile, are captured into {@code lines[]} instead of shown;
- *       answered {@code {ok, lines}}, {@code ok} when the command ran and returned more than 0. A line
+ *       answered {@code {ok, lines, colours}}, {@code ok} when the command ran and returned more than 0,
+ *       {@code colours[i]} the RGB of line i's own style colour or null. A line
  *       whose first word isn't an {@code /autosketch} subcommand runs nothing ({@link #NOT_A_SUBCOMMAND}).
  * </ul>
  *
@@ -168,15 +170,21 @@ public final class ConsoleRequests {
             error(p, clientId, "bad_request", "console.command needs a string line");
             return;
         }
-        List<String> lines = new ArrayList<>();
+        List<Component> lines = new ArrayList<>();
         boolean subcommand = isSubcommand(p.getServer(), line);
         boolean ok = subcommand && run(p, line.strip(), lines);
-        if (!subcommand) lines.add(NOT_A_SUBCOMMAND);
+        if (!subcommand) lines.add(Component.literal(NOT_A_SUBCOMMAND));
         JsonObject res = new JsonObject();
         res.addProperty("ok", ok);
-        JsonArray a = new JsonArray();
-        for (String l : lines) a.add(l);
+        JsonArray a = new JsonArray(), colours = new JsonArray();
+        for (Component l : lines) {
+            a.add(l.getString());
+            TextColor c = l.getStyle().getColor();
+            if (c == null) colours.add(com.google.gson.JsonNull.INSTANCE);
+            else colours.add(c.getValue());
+        }
         res.add("lines", a);
+        res.add("colours", colours);
         relay.answer(p, UiResult.ok(clientId(clientId), p.getUUID(), res));
     }
 
@@ -193,12 +201,12 @@ public final class ConsoleRequests {
      * action-bar lines for that player ({@link InGamePrompts#output}, the offline lock's) into
      * {@code lines}. Returns whether it ran and returned more than 0.
      */
-    static boolean run(ServerPlayer p, String line, List<String> lines) {
+    static boolean run(ServerPlayer p, String line, List<Component> lines) {
         boolean[] ok = {false};
         CommandSource capture = new CommandSource() {
             @Override
             public void sendSystemMessage(Component c) {
-                lines.add(c.getString());
+                lines.add(c);
             }
 
             @Override
@@ -221,19 +229,19 @@ public final class ConsoleRequests {
         InGamePrompts.setOutput(new InGamePrompts.Output() {
             @Override
             public void actionBar(ServerPlayer player, Component text) {
-                if (player == p) lines.add(text.getString());
+                if (player == p) lines.add(text);
                 else prevOut.actionBar(player, text);
             }
 
             @Override
             public void chat(ServerPlayer player, Component text) {
-                if (player == p) lines.add(text.getString());
+                if (player == p) lines.add(text);
                 else prevOut.chat(player, text);
             }
         });
         Link.Output[] prevLink = new Link.Output[1];
         prevLink[0] = Link.setOutput((player, text) -> {
-            if (player == p) lines.add(text.getString());
+            if (player == p) lines.add(text);
             else prevLink[0].actionBar(player, text);
         });
         try {

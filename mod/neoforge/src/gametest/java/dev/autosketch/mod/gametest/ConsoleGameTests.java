@@ -314,6 +314,11 @@ public final class ConsoleGameTests {
             request(a, 5, ConsoleRequests.COMMAND, "{\"line\":\"focus clear\"}");
             r = ok(rec, a, 5);
             check(!r.get("ok").getAsBoolean() && lines(r).equals(List.of(Link.OFFLINE_LINE)), "offline, the lock's line captured: " + r);
+            request(a, 7, ConsoleRequests.COMMAND, "{\"line\":\"status\"}");
+            r = ok(rec, a, 7);
+            JsonArray colours = r.getAsJsonArray("colours");
+            check(lines(r).get(0).equals("Autosketch: MCP not connected") && colours.size() == lines(r).size()
+                    && colours.get(0).getAsInt() == 0xFFFF55 && colours.get(1).isJsonNull(), "/status keeps its colours (yellow offline, the rest none): " + r);
             request(a, 6, ConsoleRequests.PROMPT, "{\"text\":\"hello\"}");
             check(refusal(rec, a, 6).equals("no_link"), "a console prompt offline is refused no_link");
             check(out.barOf(a).isEmpty(), "still nothing on the action bar: " + out.barOf(a));

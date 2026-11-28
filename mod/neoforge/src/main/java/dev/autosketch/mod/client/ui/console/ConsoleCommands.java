@@ -105,10 +105,21 @@ public final class ConsoleCommands {
                 return;
             }
             JsonElement ls = r.result().get("lines");
-            if (ls instanceof JsonArray a)
-                for (JsonElement l : a) if (l.isJsonPrimitive()) m.add(PlainEntry.dim(ConsoleTranscript.bare(l.getAsString())));
+            if (ls instanceof JsonArray a) addLines(m, a, r.result().get("colours"));
             if (status) for (String c : ConsoleClient.keyConflicts()) m.add(new PlainEntry("Key conflict: " + c + ". Rebind it in Options → Controls → Key Binds.", PlainEntry.WARN, null));
         });
+    }
+
+    /** A command's {@code lines} into the transcript, each in its own style colour from {@code colours} (status green, ...), dim when it has none. */
+    private static void addLines(ConsoleModel m, JsonArray lines, @Nullable JsonElement colours) {
+        JsonArray cs = colours instanceof JsonArray c ? c : null;
+        for (int i = 0; i < lines.size(); i++) {
+            JsonElement l = lines.get(i);
+            if (!l.isJsonPrimitive()) continue;
+            String text = ConsoleTranscript.bare(l.getAsString());
+            JsonElement c = cs != null && i < cs.size() ? cs.get(i) : null;
+            m.add(c != null && c.isJsonPrimitive() ? new PlainEntry(text, 0xFF000000 | c.getAsInt(), null) : PlainEntry.dim(text));
+        }
     }
 
     /** {@code /autosketch action <n>} for a clickable reply line (17, piece 3): no echo, only what the command says back. */
@@ -116,8 +127,7 @@ public final class ConsoleCommands {
         JsonObject args = new JsonObject();
         args.addProperty("line", "action " + actionId);
         UiClient.request(ConsoleRequests.COMMAND, args, r -> {
-            if (r.ok() && r.result() != null && r.result().get("lines") instanceof JsonArray a)
-                for (JsonElement l : a) if (l.isJsonPrimitive()) ConsoleClient.model().add(PlainEntry.dim(ConsoleTranscript.bare(l.getAsString())));
+            if (r.ok() && r.result() != null && r.result().get("lines") instanceof JsonArray a) addLines(ConsoleClient.model(), a, r.result().get("colours"));
         });
     }
 

@@ -157,6 +157,14 @@ So one paragraph becomes several `Agent:` messages, broken at a character count 
 - **Simple formatting**, shown in the console and stripped in chat: `-` bullets, `**bold**`, `` `code` ``. Nothing else. The panel is small, so no headings or tables.
 - **The wire doesn't change.** `chat` still carries `lines`, and the MCP sends the reply's paragraphs as its lines.
 
+### As built (R1, 2026-11-28)
+
+- **`world_reply`** takes `text` (1–4000 characters) or `lines` (1–20 entries of at most 1000), exactly one; both missing, both given, or a `text` with no paragraph is refused with nothing sent. `text` is split on blank lines (spaces, tabs and CRLF allowed in the blank line), each paragraph trimmed; `lines` entries go as they are. The result counts paragraphs (`ok · world_reply · 3 paragraphs to Dev (request 1)`). The choices' question text is the paragraphs joined with spaces. Helpers `paragraphsOf`, `replyLines` (`src/core/reply-text.ts`).
+- **The per-line limit is the MCP's, not the wire's.** The protocol sets no limit on a `chat` line (only the frame's 256 MiB), so the MCP keeps lines at 1000 characters, the longest `lines` ever allowed and so shown by every mod version. A longer paragraph is split at the last sentence end (`.`, `!` or `?`, with an optional closing quote or bracket, before whitespace) within the limit, or at the last space when that sentence end is in the first half, or hard. Reason: the wire carries no continuation marker, so the mod shows the pieces as consecutive paragraphs; at 4000 characters this is rare and still reads in order.
+- **The format** (`ReplyText`, mod common): each `lines` entry is split again on blank lines; inside a block a line starting with `- ` starts a bullet item and any other line continues the paragraph, joined with a space (as Markdown's soft break). Backticks pair first and their content is literal; `**` outside code toggles bold, an odd last `**` and a lone backtick are text, empty spans are dropped. In chat a bullet starts with `• ` (the marker replaced, not just stripped, so a list still reads as one), and bold and code are plain text.
+- **Chat.** `InGamePrompts.format` gives a reply as one `Component` (`ReplyText.chat`), except an action's line: it is its own message for every player, clickable only for the client half, so the lines before and after it are one message each. Activity is still wrapped at `ChatRules.WRAP` (100), one message per piece.
+- Tests: `test/unit/core/reply-text.test.ts`; `test/unit/world/prompt.test.ts` (*world_reply text*: `text` and `lines` give the identical frame, a 4000-character reply split at sentence ends and hard, refusals); JUnit `ReplyTextTest` (paragraphs, bullets, nested and unclosed markers, one `Agent: ` and no markers); GameTest `threeParagraphReplyIsOneChatMessage`, and `chatRespectsEachPlayersLogSetting` now expects a 150-character reply as one message. Frozen vectors unchanged.
+
 ## Wire
 
 All within the current protocol, no bump. None of it reaches the MCP.
@@ -215,7 +223,7 @@ Briefs: `docs/briefs/console/` (one row per step; each silo edits only its own r
 | Step | Part | State |
 |---|---|---|
 | M1 | A: mode store, `/autosketch mode`, hold rule, `mode` action, removals | not built |
-| R1 | C: `world_reply` `text`, one-message replies, `ReplyText` | not built |
+| R1 | C: `world_reply` `text`, one-message replies, `ReplyText` | built (*Part C*, *As built (R1)*) |
 | C1 | B: console shell (states, keys, size, icon, input, footer, settings) | not built |
 | S1 | *Wire*, *Output routing*: `console.*` requests, marker, relay | not built |
 | C2 | B: sending and the transcript | not built |

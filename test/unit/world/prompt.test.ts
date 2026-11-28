@@ -243,7 +243,7 @@ describe("streams back (W11)", () => {
     for (let i = 0; i < 3; i++) await client.callTool({ name: "fill", arguments: { box: { min: [i, 0, 0], max: [i, 1, 0] }, pattern: "stone" } });
     await client.callTool({ name: "fill", arguments: { box: { min: [0, 0, 0], max: [0, 0, 0] }, pattern: "no_such_block_xyz" } });
     const r = await client.callTool({ name: "world_reply", arguments: { lines: ["Built a 3-block wall.", "Anything else?"], done: true } });
-    expect(texts(r)[0]).toBe("ok · world_reply · 2 lines to Dev (request 1) · request closed");
+    expect(texts(r)[0]).toBe("ok · world_reply · 2 paragraphs to Dev (request 1) · request closed");
     await host.waitFor(() => chats(host, "reply").length === 1);
     // The first call's line goes out at once; the rest wait out the interval, and the reply flushes them first.
     const activity = chats(host, "activity");
@@ -276,7 +276,7 @@ describe("streams back (W11)", () => {
     await sleep(120);
     expect(inGame!.current).toBeUndefined();
     const r = await client.callTool({ name: "world_reply", arguments: { lines: ["late answer"], request: 1 } });
-    expect(texts(r)[0]).toBe("ok · world_reply · 1 line to Dev (request 1, already closed)");
+    expect(texts(r)[0]).toBe("ok · world_reply · 1 paragraph to Dev (request 1, already closed)");
     await host.waitFor(() => chats(host, "reply").length === 1);
     expect(chats(host, "reply").at(-1)).toMatchObject({ request: 1, player: HOST.uuid, lines: ["late answer"] });
   });
@@ -290,6 +290,52 @@ describe("streams back (W11)", () => {
     const r = await client.callTool({ name: "world_reply", arguments: { lines: ["hi"] } });
     expect(r.isError).toBe(true);
     expect(texts(r)[0]).toContain("No game is connected");
+  });
+});
+
+describe("world_reply text (21, Part C)", () => {
+  it("sends text's paragraphs as the same chat frame as lines with those paragraphs", async () => {
+    const { client, host } = await setup();
+    await host.playerAsk(HOST, "what is this?");
+    const viaText = await client.callTool({ name: "world_reply", arguments: { text: "It's a wall.\n\n- three blocks\n- **stone**\n\n  Anything `else`?  \n \n" } });
+    expect(texts(viaText)[0]).toBe("ok · world_reply · 3 paragraphs to Dev (request 1)");
+    const viaLines = await client.callTool({ name: "world_reply", arguments: { lines: ["It's a wall.", "- three blocks\n- **stone**", "Anything `else`?"] } });
+    expect(texts(viaLines)[0]).toBe("ok · world_reply · 3 paragraphs to Dev (request 1)");
+    await host.waitFor(() => chats(host, "reply").length === 2);
+    const [a, b] = chats(host, "reply");
+    expect(a).toEqual({ type: "chat", request: 1, player: HOST.uuid, kind: "reply", lines: ["It's a wall.", "- three blocks\n- **stone**", "Anything `else`?"] });
+    expect(b).toEqual(a);
+  });
+
+  it("takes a 4000-character reply, splitting a paragraph over the line limit at sentence ends", async () => {
+    const { client, host } = await setup();
+    await host.playerAsk(HOST, "long");
+    const sentence = "This sentence is exactly fifty characters long ok. "; // 51 with the space
+    const long = sentence.repeat(30).trim(); // 1529 characters, one paragraph
+    const text = `${long}\n\n${"x".repeat(4000 - long.length - 2)}`;
+    expect(text.length).toBe(4000);
+    const r = await client.callTool({ name: "world_reply", arguments: { text } });
+    expect(texts(r)[0]).toBe("ok · world_reply · 2 paragraphs to Dev (request 1)");
+    await host.waitFor(() => chats(host, "reply").length === 1);
+    const lines = chats(host, "reply")[0]!.lines;
+    // 19 sentences fit 1000 characters (19·51−1 = 968); the rest follow; the unbroken word is cut hard.
+    expect(lines.map((l) => l.length)).toEqual([968, 560, 1000, 1000, 469]);
+    expect(lines.slice(0, 2).join(" ")).toBe(long);
+    expect(lines.slice(2).join("")).toBe("x".repeat(2469));
+    const over = await client.callTool({ name: "world_reply", arguments: { text: "y".repeat(4001) } });
+    expect(over.isError).toBe(true);
+  });
+
+  it("refuses both text and lines, neither, or text without a paragraph, and sends nothing", async () => {
+    const { client, host } = await setup();
+    await host.playerAsk(HOST, "hi");
+    for (const args of [{ text: "a", lines: ["b"] }, {}, { text: " \n\n " }]) {
+      const r = await client.callTool({ name: "world_reply", arguments: args });
+      expect(r.isError).toBe(true);
+      expect(texts(r)[0]).toMatch(/^Nothing was sent/);
+    }
+    await sleep(30);
+    expect(chats(host, "reply")).toEqual([]);
   });
 });
 
@@ -348,7 +394,7 @@ describe("request modes, enforced (13, B6)", () => {
     expect((await client.callTool({ name: "fill", arguments: FILL })).isError).toBe(true);
     expect(texts(await client.callTool({ name: "world_volumes", arguments: { work: { min: [0, 0, 0], max: [1, 1, 1] } } }))[0]).toContain("so world_volumes can't change the volumes");
     const reply = await client.callTool({ name: "world_reply", arguments: { lines: ["It's a wall."], done: true } });
-    expect(texts(reply)[0]).toBe("ok · world_reply · 1 line to Dev (request 1) · request answered; its ask mode stays in force until the player ends it in game (/autosketch done) or sends a new request");
+    expect(texts(reply)[0]).toBe("ok · world_reply · 1 paragraph to Dev (request 1) · request answered; its ask mode stays in force until the player ends it in game (/autosketch done) or sends a new request");
     await host.waitFor(() => chats(host, "reply").length === 1);
     expect(inGame!.current).toBeUndefined(); // answered: the activity stream closed as before
     // The mode still holds: the agent can't lift it.
@@ -387,7 +433,7 @@ describe("request modes, enforced (13, B6)", () => {
     expect(await host.playerDone(HOST)).toMatchObject({ text: "Autosketch: no ask, plan or select request is open." });
     expect(inGame!.current?.id).toBe(2); // the build request's stream stays open
     const r = await client.callTool({ name: "world_reply", arguments: { lines: ["Built."], done: true } });
-    expect(texts(r)[0]).toBe("ok · world_reply · 1 line to Dev (request 2) · request closed");
+    expect(texts(r)[0]).toBe("ok · world_reply · 1 paragraph to Dev (request 2) · request closed");
   });
 
   it("the mod sends /autosketch done only to an MCP that lists prompt.close", async () => {

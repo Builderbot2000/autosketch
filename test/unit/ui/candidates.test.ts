@@ -134,7 +134,7 @@ describe("world_reply candidates (17, piece 3)", () => {
     expect(sheet.text).toContain("D1 village_well");
     const r = await call("world_reply", { lines: ["Two that fit:"], candidates: [{ prefab: "village_well" }, { prefab: "park_bench" }, { prefab: "small_oak_tree", cell: "Z9" }] });
     expect(r.isError).toBeFalsy();
-    expect(r.text).toBe("ok · world_reply · 1 line to Dev (request 1) · candidates c1: D1 village_well, B1 park_bench, Z9 small_oak_tree (clickable line added)");
+    expect(r.text).toBe("ok · world_reply · 1 paragraph to Dev (request 1) · candidates c1: D1 village_well, B1 park_bench, Z9 small_oak_tree (clickable line added)");
     await host.waitFor(() => replies(host).length === 1);
     const chat = replies(host)[0]!;
     expect(chat).toEqual({ type: "chat", request: 1, player: HOST.uuid, kind: "reply", lines: ["Two that fit:", "[Show candidates (3)]"], action: { line: 1, kind: "candidates.open", args: { id: "c1" } } });
@@ -178,7 +178,7 @@ describe("world_reply candidates (17, piece 3)", () => {
     expect(replies(host)).toHaveLength(0);
     // No sheet shown yet, and no open request: cells are list positions and the reply goes to log "all".
     const r = await call("world_reply", { lines: ["Pick one"], candidates: [{ prefab: "lamp_post" }, { prefab: "park_bench" }] });
-    expect(r.text).toBe('ok · world_reply · 1 line to players with log "all" (no open request) · candidates c1: #1 lamp_post, #2 park_bench (clickable line added)');
+    expect(r.text).toBe('ok · world_reply · 1 paragraph to players with log "all" (no open request) · candidates c1: #1 lamp_post, #2 park_bench (clickable line added)');
     await host.waitFor(() => replies(host).length === 1);
     expect(ok(await host.playerClick(HOST, replies(host)[0]!))).toMatchObject({ id: "c1", request: null, question: "" });
   });

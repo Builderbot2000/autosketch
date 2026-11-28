@@ -4,11 +4,16 @@ import { MAX_CANDIDATES, type CandidateItem } from "../../library/candidates.js"
 import { libraryFor } from "./library-context.js";
 import { boxSchema, fail, text, type ToolDeps } from "./shared.js";
 import { fromPublic, toPublic, type PublicBox } from "../../core/region.js";
+import { paragraphsOf, REPLY_TEXT_MAX, replyLines } from "../../core/reply-text.js";
 
 /**
  * Answering in-game requests (docs/design/13-live-world.md, *Prompting from the game*, W11). The
  * player sees the agent's activity in the chat but never its own text, so `world_reply` is how the
  * agent talks back. It reaches the game through `session.inGame`, never by importing `world/`.
+ *
+ * The reply is `text` (`21`, *Part C*): paragraphs separated by blank lines, sent as one `chat` whose
+ * lines are the paragraphs (a long one split into consecutive lines, `replyLines`); the mod shows it
+ * as one message. `lines` (one paragraph each) is still accepted and sent the same way.
  *
  * `candidates` (`17`, piece 3) offers prefabs: the list is stored on the session under an id and
  * one line is appended to the reply, clickable (it opens the candidates screen) when the mod has the
@@ -27,12 +32,14 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
     {
       title: "Reply in the game chat",
       description:
-        "Answers an in-game request in the Minecraft chat (the player sees nothing else you write). One chat line per entry. " +
+        "Answers an in-game request in game (the player sees nothing else you write). " +
+        `Write text (≤${REPLY_TEXT_MAX} chars): short paragraphs separated by blank lines, shown as one message; formatting is "- " bullets, **bold** and \`code\`, nothing else (stripped in plain chat). lines (one paragraph each) is the older form; pass exactly one of the two. ` +
         "done:true marks it answered and closes its stream of activity lines; an ask, plan or select request's mode stays in force until the player ends it in game. request defaults to the open request. " +
         `candidates (≤${MAX_CANDIDATES} library prefabs) adds a clickable [Show candidates] line opening an in-game picker; cells default to the last prefab_sheet's, and the player's picks come back as text. ` +
         `choices (≤${MAX_CHOICES}) asks a multiple-choice question after the lines: one clickable line per choice (numbered lines the player answers by typing the number on a client without the UI), plus "or type your own answer"; the chosen choice's text comes back as the player's answer. A choice given as {text, at:box} (world coordinates, e.g. a search cluster) is also pulsed in the world so the player can turn and see it. {text, mode} switches the request to that mode when the player picks it (e.g. a plan's "Go ahead" with mode "build" grants edits); only the player's pick switches it. Text, <50 tokens.`,
       inputSchema: {
-        lines: z.array(z.string().min(1).max(1000)).min(1).max(20).describe("Chat lines, one per entry"),
+        text: z.string().min(1).max(REPLY_TEXT_MAX).optional().describe("The reply: short paragraphs separated by blank lines; - bullets, **bold**, `code`"),
+        lines: z.array(z.string().min(1).max(1000)).min(1).max(20).optional().describe("Older form: one paragraph per entry (use text)"),
         done: z.boolean().optional().describe("The request is answered: close its stream (a read-only mode stays until the player ends it)"),
         request: z.number().int().optional().describe("The request id from the channel event (default: the open request)"),
         candidates: z
@@ -73,6 +80,11 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
           return ch.text;
         }),
       };
+      if ((a.text === undefined) === (a.lines === undefined)) return fail("Nothing was sent: pass text (the reply's paragraphs separated by blank lines) or lines, exactly one of the two.");
+      const paragraphs = a.text !== undefined ? paragraphsOf(a.text) : a.lines!;
+      if (!paragraphs.length) return fail("Nothing was sent: text holds no paragraph.");
+      // The wire's lines: one per paragraph, a long paragraph split into consecutive lines.
+      const body = replyLines(paragraphs);
       if (!g?.connected) return fail("No game is connected, so there is no chat to reply in. In-game requests arrive only through the live world link.");
       let entries: CandidateItem[] | undefined;
       if (a.candidates) {
@@ -85,13 +97,13 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
       const list = entries ? session.candidates.add({ request: null, question: "", entries }) : undefined;
       // Without the in-game UI the line can't open anything, so it lists the cells instead.
       const clickable = !!list && g.clickable;
-      const lines = list ? [...a.lines, candidatesLine(list.entries, clickable)] : a.lines;
-      const question = a.choices ? session.choices.add({ request: null, question: a.lines.join(" "), choices: a.choices, ...(modes.some((m) => m) ? { modes } : {}) }) : undefined;
+      const lines = list ? [...body, candidatesLine(list.entries, clickable)] : body;
+      const question = a.choices ? session.choices.add({ request: null, question: paragraphs.join(" "), choices: a.choices, ...(modes.some((m) => m) ? { modes } : {}) }) : undefined;
       // Choices: one message per clickable line (one action per chat message); else numbered lines in this one.
       const split = !!question && g.clickable;
       const first = question && !split ? [...lines, ...a.choices!.map((c, i) => choiceLine(i, c, modes[i])), plainChoicesLine(g.current?.mode ?? "select")] : lines;
       const opts = { ...(a.done && !split ? { done: true } : {}), ...(a.request !== undefined ? { request: a.request } : {}) };
-      const { request, open, held } = g.reply(first, clickable ? { ...opts, action: { line: a.lines.length, kind: "candidates.open", args: { id: list!.id } } } : opts);
+      const { request, open, held } = g.reply(first, clickable ? { ...opts, action: { line: body.length, kind: "candidates.open", args: { id: list!.id } } } : opts);
       let answered = { open, held };
       if (split) {
         // The rest go to the request the first message reached (or, like it, to none).
@@ -108,7 +120,7 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
         if (stored === list) stored.question = request?.text ?? "";
         if (request?.mode) stored.mode = request.mode;
       }
-      const n = `${a.lines.length} line${a.lines.length === 1 ? "" : "s"}`;
+      const n = `${paragraphs.length} paragraph${paragraphs.length === 1 ? "" : "s"}`;
       const to = request
         ? `to ${request.player.name} (request ${request.id}${open ? "" : ", already closed"})`
         : a.request !== undefined

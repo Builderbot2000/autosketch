@@ -466,11 +466,36 @@ public final class PromptGameTests {
             chat(server, 2L, quiet.getUUID(), "reply", "x".repeat(150));
         });
         helper.assertTrue(out.chatOf(asker).equals(List.of("· fill: 1,204 blocks", "Agent: Done: a balcony on the south wall.")), "asker (mine): " + out.chatOf(asker));
-        helper.assertTrue(out.chatOf(watcher).size() == 6, "watcher (all) sees everything, the long reply wrapped: " + out.chatOf(watcher));
+        helper.assertTrue(out.chatOf(watcher).size() == 5, "watcher (all) sees everything, the long reply as one message: " + out.chatOf(watcher));
         helper.assertTrue(out.chatOf(watcher).get(2).equals("· render: 1 image"), "watcher sees unprompted activity");
-        helper.assertTrue(out.chatOf(quiet).equals(List.of("Agent: " + "x".repeat(100), "Agent: " + "x".repeat(50))), "quiet (off) sees only replies to itself, wrapped: " + out.chatOf(quiet));
+        helper.assertTrue(out.chatOf(quiet).equals(List.of("Agent: " + "x".repeat(150))), "quiet (off) sees only replies to itself, not hard-wrapped: " + out.chatOf(quiet));
         helper.assertTrue(out.chatOf(stranger).isEmpty(), "a player who isn't an op sees nothing: " + out.chatOf(stranger));
         leave(asker, watcher, quiet, stranger);
+        helper.succeed();
+    }
+
+    /**
+     * A reply is one message (21, *Part C*): three paragraphs (one of them two bullet items, with bold
+     * and code) reach chat as one {@code Component} with {@code Agent: } once, the paragraphs on their
+     * own lines and the markers stripped; activity is still wrapped per line.
+     */
+    @GameTest(template = "empty")
+    public static void threeParagraphReplyIsOneChatMessage(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer asker = helper.makeMockServerPlayerInLevel();
+        server.getPlayerList().getOps().add(new ServerOpListEntry(asker.getGameProfile(), 2, false));
+        Recorder out = new Recorder();
+        String long1 = "The south wall is " + "very ".repeat(30) + "tall.";
+        with(new RecordingBridge(true), fixed(null), out, () -> {
+            chat(server, 3L, asker.getUUID(), "reply", long1, "- **two** towers\n- one `oak_planks` roof", "Anything else?");
+            chat(server, 3L, asker.getUUID(), "activity", "x".repeat(150));
+        });
+        List<String> got = out.chatOf(asker);
+        String want = "Agent: " + long1 + "\n• two towers\n• one oak_planks roof\nAnything else?";
+        helper.assertTrue(got.size() == 3 && got.get(0).equals(want), "one reply message: " + got);
+        helper.assertTrue(got.get(0).indexOf("Agent: ", 1) < 0 && !got.get(0).contains("**") && !got.get(0).contains("`"), "Agent once, no markers: " + got.get(0));
+        helper.assertTrue(got.subList(1, 3).equals(List.of("· " + "x".repeat(100), "· " + "x".repeat(50))), "activity still wrapped: " + got);
+        leave(asker);
         helper.succeed();
     }
 

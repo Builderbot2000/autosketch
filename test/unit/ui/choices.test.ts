@@ -131,7 +131,7 @@ describe("world_reply choices (18, piece 7)", () => {
     await host.playerAsk(HOST, "find my house", {}, { mode: "select" });
     await host.waitFor(() => inGame!.current?.id === 1);
     const r = await call("world_reply", { lines: ["Which one?"], choices: ["mossy house, 40 blocks north-east", "ruin 180 blocks west"] });
-    expect(r.text).toBe("ok · world_reply · 1 line to Dev (request 1) · choices q1: 2 clickable lines; the answer comes back as an event");
+    expect(r.text).toBe("ok · world_reply · 1 paragraph to Dev (request 1) · choices q1: 2 clickable lines; the answer comes back as an event");
     await host.waitFor(() => replies(host).length === 4);
     expect(replies(host).map((c) => ({ request: c.request, player: c.player, lines: c.lines, action: c.action }))).toEqual([
       { request: 1, player: HOST.uuid, lines: ["Which one?"], action: undefined },
@@ -170,7 +170,7 @@ describe("world_reply choices (18, piece 7)", () => {
     await host.playerAsk(HOST, "find my house", {}, { mode: "select" });
     await host.waitFor(() => inGame!.current?.id === 1);
     const r = await call("world_reply", { lines: ["Which one?"], choices: [{ text: "ruin 180 blocks west", at: { min: [-160, 75, 20], max: [-180, 60, 0] } }, "neither"] });
-    expect(r.text).toBe("ok · world_reply · 1 line to Dev (request 1) · choices q1: 2 clickable lines; the answer comes back as an event · 1 hit pulsed in the world");
+    expect(r.text).toBe("ok · world_reply · 1 paragraph to Dev (request 1) · choices q1: 2 clickable lines; the answer comes back as an event · 1 hit pulsed in the world");
     expect(session.choices.get("q1")!.choices).toEqual(["ruin 180 blocks west", "neither"]);
     await host.waitFor(() => host.ui.some((m) => m.type === "ui.flash"));
     const flash = host.ui.find((m) => m.type === "ui.flash");

@@ -20,5 +20,5 @@ Why it exists: the canvas is the area you may look at; the brush (the work volum
 - Document reads (`query_*`, `view_slice`, `render`) reach the canvas outside the brush too; those parts are read through the world view, read-only and possibly stale (the result's `world:` line says so). Edits stay inside the brush.
 - An undo of a stroke outside the current brush asks you to move the brush back there first.
 - Split a part into sandboxes (`scope_fork`) only when one part is still too big to keep in mind; open jobs show on the map.
-- Ask the player when the choice is a matter of taste or intent ("start with the gatehouse or the keep?"), in their terms, with `world_reply({choices})`. Placing and moving the brush itself needs no permission.
+- Ask the player when the choice is a matter of taste or intent ("start with the gatehouse or the keep?"), in their terms, with `world_reply({text, choices})`. Placing and moving the brush itself needs no permission.
 - The canvas is the player's: they set, grow and clear it (`/autosketch canvas …`). If it's too small for what they asked, say so and let them grow it.

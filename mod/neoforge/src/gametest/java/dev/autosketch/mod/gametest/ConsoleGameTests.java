@@ -160,8 +160,13 @@ public final class ConsoleGameTests {
      * reason; the reply, an activity line, a status line and a notice come back relayed whole, with
      * the player's chat and action bar empty. With the marker off, the same reply is one chat message
      * and nothing is relayed.
+     *
+     * <p>Six fake-MCP round trips, each wall-clock bound (socket, bridge thread, server task), while
+     * the timeout counts game ticks, which the test server runs back to back when it is catching up
+     * after a slow batch (about 20 ticks in 3 ms seen): 400 ticks could pass in under 100 ms. 2400, as
+     * the other bridge-heavy tests have, leaves seconds after any catch-up.
      */
-    @GameTest(template = "empty", batch = "cs_s_console_prompt", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "cs_s_console_prompt", timeoutTicks = 2400)
     public static void consolePromptGoesOutInTheModeAndTheReplyComesBackRelayed(GameTestHelper h) {
         MinecraftServer server = h.getLevel().getServer();
         UiRelay relay = UiNetwork.relay();

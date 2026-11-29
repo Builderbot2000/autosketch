@@ -93,29 +93,47 @@ public record DrawList(List<Outline> outlines, List<Label> labels, List<Pulse> p
                 for (Box b : e.boxes()) own.add(new Volume(i, b, e.colour(), e.faint()));
                 if (e.grid() && !e.boxes().isEmpty()) grid(e.boxes().get(0), e.colour(), cx, cz, groundY, grid);
             }
-        if (volumes) {
-            for (Job j : state.jobs()) {
+        jobsAndFlashes(state.jobs(), state.flashes(now), now, dimension, volumes, flashes, outlines, labels, pulses);
+        if (volumes)
+            for (Fill f : state.fills()) {
+                if (!f.dimension().equals(dimension) || (f.faces().isEmpty() && f.edges().isEmpty())) continue;
+                boolean near = !f.edges().isEmpty() && (f.faces().isEmpty() || distance(f, cx, cy, cz) <= NEAR);
+                fills.add(new Steady(f.id(), f.colour(), f.alpha(), near, near ? List.of() : f.faces(), near ? f.edges() : List.of()));
+            }
+        return new DrawList(List.copyOf(outlines), List.copyOf(labels), List.copyOf(pulses), List.copyOf(fills), List.copyOf(own), List.copyOf(grid));
+    }
+
+    /**
+     * The same rules over jobs and flashes given directly: replay (silo R) draws the jobs and
+     * flashes of the step it shows ({@code replay.frame}) through this, so a step looks exactly
+     * like the live overlay's jobs and flashes. {@code active} are flashes with their start;
+     * expired ones draw nothing. No own volumes, fills or grid: a replay step carries none.
+     */
+    public static DrawList build(List<Job> jobs, List<OverlayState.ActiveFlash> active, long now, String dimension, boolean connected, boolean volumes, boolean flashes) {
+        if (!connected) return EMPTY;
+        List<Outline> outlines = new ArrayList<>();
+        List<Label> labels = new ArrayList<>();
+        List<Pulse> pulses = new ArrayList<>();
+        jobsAndFlashes(jobs, active, now, dimension, volumes, flashes, outlines, labels, pulses);
+        return new DrawList(List.copyOf(outlines), List.copyOf(labels), List.copyOf(pulses), List.of(), List.of(), List.of());
+    }
+
+    private static void jobsAndFlashes(List<Job> jobs, List<OverlayState.ActiveFlash> active, long now, String dimension, boolean volumes, boolean flashes,
+            List<Outline> outlines, List<Label> labels, List<Pulse> pulses) {
+        if (volumes)
+            for (Job j : jobs) {
                 if (!j.dimension().equals(dimension)) continue;
                 outlines.add(new Outline(j.id(), j.work(), j.colour(), false));
                 for (Box c : j.context()) outlines.add(new Outline(j.id(), c, j.colour(), true));
                 Box w = j.work();
                 labels.add(new Label(j.id(), j.brief(), (w.minX() + w.maxX() + 1) / 2.0, w.maxY() + 1.5, (w.minZ() + w.maxZ() + 1) / 2.0, j.colour()));
             }
-            for (Fill f : state.fills()) {
-                if (!f.dimension().equals(dimension) || (f.faces().isEmpty() && f.edges().isEmpty())) continue;
-                boolean near = !f.edges().isEmpty() && (f.faces().isEmpty() || distance(f, cx, cy, cz) <= NEAR);
-                fills.add(new Steady(f.id(), f.colour(), f.alpha(), near, near ? List.of() : f.faces(), near ? f.edges() : List.of()));
-            }
-        }
-        List<OverlayState.ActiveFlash> active = state.flashes(now);
-        if (flashes) {
+        if (flashes)
             for (OverlayState.ActiveFlash a : active) {
-                if (!a.flash().dimension().equals(dimension)) continue;
+                if (!a.flash().dimension().equals(dimension) || now - a.start() >= a.life()) continue;
                 float strength = a.strength(now);
                 for (Box b : a.flash().boxes()) pulses.add(new Pulse(a.flash().job(), b, a.flash().colour(), strength));
             }
-        }
-        return new DrawList(List.copyOf(outlines), List.copyOf(labels), List.copyOf(pulses), List.copyOf(fills), List.copyOf(own), List.copyOf(grid));
     }
 
     /**

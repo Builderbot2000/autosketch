@@ -88,7 +88,7 @@ describe("knowledge packs", () => {
     const names = (await listKnowledge([starterRoot()], { kind: "heuristic" })).map((e) => e.name);
     expect(names).toEqual(expect.arrayContaining(["heuristics/proportions", "heuristics/roofs", "heuristics/windows", "heuristics/depth"]));
     const skills = await listKnowledge([starterRoot()], { kind: "skill" });
-    expect(skills.map((e) => [e.name, e.title])).toEqual([["skills/canvas", "Work across a canvas"], ["skills/inspect-interiors", "Inspect interiors and hidden shape"], ["skills/review", "Review a build"], ["skills/select", "Select something in the world"]]);
+    expect(skills.map((e) => [e.name, e.title])).toEqual([["skills/build-request", "Answer a build request"], ["skills/canvas", "Work across a canvas"], ["skills/inspect-interiors", "Inspect interiors and hidden shape"], ["skills/review", "Review a build"], ["skills/select", "Select something in the world"]]);
     expect((await readKnowledge([starterRoot()], "review")).text).toMatch(/diff\(\{since:"checkpoint:original"\}\)/);
   });
 });

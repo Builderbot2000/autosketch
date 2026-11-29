@@ -97,6 +97,8 @@ export interface InGameRequestsOptions extends PromptSettings {
   choices?: Pick<Choices, "openOn">;
   /** Subscribes to the Claude Code turn's end (`turn.end` on the observe bus, `19`); returns the unsubscribe function. Without it only the fallbacks end a turn. */
   turnEnds?: (fn: () => void) => () => void;
+  /** A stopped turn with no tool call for this long ends (`STOP_GRACE_MS` by default; tests shorten it). */
+  stopGraceMs?: number;
   /** The base document now (`Session.doc`): a request's edits are its entries on it (`19`, *Settled in step Q2*). */
   baseDoc?: () => Document | undefined;
   /** Undoes a concluded request's edits as one step (`19`, `[Undo request]`; the entry point runs `undoRequest` through the call hooks). */
@@ -154,6 +156,7 @@ export class InGameRequests implements InGameReplies {
       deliver: (m) => this.deliver(m, false),
       idleMs: opts.idleMs,
       ...(opts.statusMs !== undefined ? { statusMs: opts.statusMs } : {}),
+      ...(opts.stopGraceMs !== undefined ? { stopGraceMs: opts.stopGraceMs } : {}),
       ...(opts.baseDoc ? { baseDoc: opts.baseDoc } : {}),
       ...(opts.undo ? { undo: opts.undo } : {}),
       // The mod drops the patches it hasn't started (`patch.drop`, sent only to a mod listing `requests`).

@@ -44,14 +44,31 @@ export const DRAFT_TOOLS: ReadonlySet<string> = new Set(["scope_fork", "doc_new"
 /** Tools that change the player's volumes (B4). */
 export const VOLUME_TOOLS: ReadonlySet<string> = new Set(["world_volumes"]);
 
+/**
+ * How the agent asks for more than the mode allows (decided with the user 2026-11-28: permission
+ * escalation is available in every mode, as Claude Code's own plan approval is): a `world_reply`
+ * choice carrying `mode`. Only the player's pick switches the request.
+ */
+const ESCALATE = (also: string) =>
+  `To ask for more, offer a world_reply choice that switches the mode (e.g. {text: "Go ahead", mode: "build"}${also}); only the player's pick switches it.`;
+
 /** The line the channel event gives each mode, right after the request (B6). */
 export const MODE_ALLOWS: Record<RequestMode, string> = {
-  ask: "Ask mode: read and look only; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open.",
-  plan: "Plan mode: look, then propose what you would build in words, in a world_reply; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open.",
+  ask: `Ask mode: read and look only; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. ${ESCALATE(', or mode "select" to set the volumes')}`,
+  plan: `Plan mode: look, then propose what you would build in words, in a world_reply; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. End the proposal with choices to approve it (e.g. {text: "Go ahead", mode: "build"}) or keep planning; only the player's pick switches the mode.`,
   build: "Build mode: you may edit the linked document.",
   select:
-    "Select mode: find what the player means in the world, agree on its extent with them, then set the volumes from it with world_volumes; reading the world (world_search, world_fill, world_expand, the world view) is allowed, edits and drafts (sandboxes, other documents) are refused while this request is open.",
+    `Select mode: find what the player means in the world, agree on its extent with them, then set the volumes from it with world_volumes; reading the world (world_search, world_fill, world_expand, the world view) is allowed, edits and drafts (sandboxes, other documents) are refused while this request is open. ${ESCALATE("")}`,
 };
+
+/**
+ * What the agent is told once a player's pick switched a request to `mode`: what the mode now
+ * allows. A switch to select also names the read grant, fixed where the player stood as they picked.
+ */
+export function switchedLine(mode: RequestMode): string {
+  const reads = mode === "select" ? " Reads reach the chunks around where the player stood when they picked (the select read grant)." : "";
+  return `${MODE_ALLOWS[mode]}${reads}`;
+}
 
 /** What a mode allows, as the refusal names it. */
 const ALLOWS: Record<RequestMode, string> = {
@@ -84,7 +101,7 @@ export function requestModeRefusal(r: ModeRequest, attempt: { edit: string } | {
       ? `, so ${attempt.edit} can't edit the linked document. Nothing was written. To ask for build, offer it in world_reply as a choice with mode "build" (e.g. {text: "Build it", mode: "build"}); the player's pick switches this request, or they send /autosketch build <text>.`
       : "draft" in attempt
         ? `, in words only, so ${attempt.draft} can't draft in a sandbox or another document either. Nothing was changed. Describe the idea in world_reply and offer a choice with mode "build" to ask for edits; the player's pick switches this request, or they send /autosketch build <text>.`
-        : `, so ${attempt.volumes} can't change the volumes. Nothing was sent. To have the agent set them, the player sends /autosketch select [text].`;
+        : `, so ${attempt.volumes} can't change the volumes. Nothing was sent. To ask for volume changes, offer it in world_reply as a choice with mode "select" (e.g. {text: "Set the volumes", mode: "select"}); the player's pick switches this request, or they send /autosketch select [text].`;
   const close = " Answer with world_reply. Only the player can end this request, in game with /autosketch done or by sending a new request; if the user at the terminal wants this edit, tell them so.";
   return refusal("request_mode", head + what + close);
 }

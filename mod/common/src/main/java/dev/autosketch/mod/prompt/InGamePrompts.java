@@ -276,6 +276,15 @@ public final class InGamePrompts {
         return request(player, "select", text, bridge, selectGrant(player));
     }
 
+    /**
+     * Fixes the select read grant where {@code player} stands now: a picked choice that switched a
+     * request to {@code select} ({@link PromptModule#choiceSwitch}) grants as a select request going
+     * out does.
+     */
+    static void grantSelect(ServerPlayer player) {
+        selectGrant(player).run();
+    }
+
     private static Runnable selectGrant(ServerPlayer player) {
         return () -> selectGrant.grant(player.level().dimension(), BlockPos.containing(player.position()));
     }

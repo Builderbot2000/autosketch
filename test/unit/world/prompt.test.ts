@@ -16,7 +16,7 @@ import { createServer } from "../../../src/server/server.js";
 import { Session } from "../../../src/server/session.js";
 import { LiveLink } from "../../../src/world/live-link.js";
 import { Document } from "../../../src/document/document.js";
-import { RequestModeRule } from "../../../src/world/modes.js";
+import { MODE_ALLOWS, READ_ONLY_MODES, RequestModeRule } from "../../../src/world/modes.js";
 import { CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, handoff, InGameRequests, promptAllowed, selectText } from "../../../src/world/prompt.js";
 import type { ChatMessage, PlayerRef, PromptMessage, RequestMode, WireBox } from "../../../src/world/protocol/messages.js";
 import { autoSyncHook, syncLink } from "../../../src/world/sync.js";
@@ -363,7 +363,7 @@ describe("request modes, enforced (13, B6)", () => {
     const { client, host, events, session } = await setup();
     expect(await host.playerAsk(HOST, "what is this?", {}, { mode: "ask" })).toMatchObject({ delivered: true });
     await host.waitFor(() => events.length === 1);
-    expect(events[0]!.content.startsWith('In-game ask request from Dev: "what is this?". Ask mode: read and look only; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. Work volume 16×16×16')).toBe(true);
+    expect(events[0]!.content.startsWith('In-game ask request from Dev: "what is this?". Ask mode: read and look only; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. To ask for more, offer a world_reply choice that switches the mode (e.g. {text: "Go ahead", mode: "build"}, or mode "select" to set the volumes); only the player\'s pick switches it. Work volume 16×16×16')).toBe(true);
     const seq = session.doc!.journal.headSeq;
     const r = await client.callTool({ name: "fill", arguments: FILL });
     expect(r.isError).toBe(true);
@@ -502,6 +502,11 @@ describe("request modes, enforced (13, B6)", () => {
 });
 
 describe("request mode rule (13, B6), unit", () => {
+  it("every read-only mode tells the agent how to ask for more: a world_reply choice with a mode (2026-11-28)", () => {
+    for (const m of READ_ONLY_MODES) expect(MODE_ALLOWS[m]).toMatch(/choice.*mode: "build"/);
+    expect(MODE_ALLOWS.plan).toContain("End the proposal with choices to approve it");
+  });
+
   const doc = () => new Document({ name: "t", front: "south", dataVersion: 3955, seed: 1, createdAt: "" });
   const req = (mode: RequestMode) => ({ id: 7, player: HOST, mode });
 
@@ -510,7 +515,7 @@ describe("request mode rule (13, B6), unit", () => {
     const d = doc();
     const rule = new RequestModeRule(() => current, () => d);
     expect(() => rule.before({ tool: "world_volumes" })).toThrow(
-      "The open in-game ask request (request 7 from Dev) allows reading and looking only, so world_volumes can't change the volumes. Nothing was sent. To have the agent set them, the player sends /autosketch select [text]. " +
+      "The open in-game ask request (request 7 from Dev) allows reading and looking only, so world_volumes can't change the volumes. Nothing was sent. To ask for volume changes, offer it in world_reply as a choice with mode \"select\" (e.g. {text: \"Set the volumes\", mode: \"select\"}); the player's pick switches this request, or they send /autosketch select [text]. " +
         "Answer with world_reply. Only the player can end this request, in game with /autosketch done or by sending a new request; if the user at the terminal wants this edit, tell them so.",
     );
     current = req("plan");
@@ -569,7 +574,7 @@ describe("select requests (18, piece 1)", () => {
   const AT = { dimension: "minecraft:overworld", position: [-40.5, 68, 23.5] as Vec3, eye: [-40.5, 69.62, 23.5] as Vec3, yaw: -135, pitch: 5.5, facing: "north" as const };
   const TARGET = { pos: [-31, 70, 14] as Vec3, state: "minecraft:mossy_stone_bricks", face: "south" as const };
   const ALLOWS =
-    "Select mode: find what the player means in the world, agree on its extent with them, then set the volumes from it with world_volumes; reading the world (world_search, world_fill, world_expand, the world view) is allowed, edits and drafts (sandboxes, other documents) are refused while this request is open.";
+    "Select mode: find what the player means in the world, agree on its extent with them, then set the volumes from it with world_volumes; reading the world (world_search, world_fill, world_expand, the world view) is allowed, edits and drafts (sandboxes, other documents) are refused while this request is open. To ask for more, offer a world_reply choice that switches the mode (e.g. {text: \"Go ahead\", mode: \"build\"}); only the player's pick switches it.";
   const READS =
     "Reads reach the chunks within 256 of the player's chunk (-3, 1) (256 is the default selectChunks; the mod's config may set less): world x -4144..4063, z -4080..4127, full height, at most contextCap blocks per read. They stay where they are if the player moves.";
   const steps = (crosshair: boolean) =>

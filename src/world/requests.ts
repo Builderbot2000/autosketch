@@ -51,6 +51,13 @@ import { isWorldSync } from "./sync.js";
 
 /** What every tool call is refused with while a request is stopping (`19`, *Stop*, step 3). */
 export const STOPPED_TEXT = "The player stopped this request. End your turn now; don't retry or continue.";
+/**
+ * A stopped turn with no tool call for this long ends (ms, capped by `idleMs`). Every call is refused
+ * while stopping, so nothing is lost by ending it early; without it a session with no `turn.end` hook
+ * (an MCP not started by the plugin, or an Esc interrupt) stays "stopping" for the whole `idleMs`,
+ * and `world_reply done` can't end it either, being refused too.
+ */
+export const STOP_GRACE_MS = 10_000;
 /** Longest prompt text on a status line ("possibly shortened"). */
 export const STATUS_TEXT_MAX = 80;
 /** Requests remembered after they concluded, so a late click is answered `answered`, not `not_found`. */
@@ -92,6 +99,8 @@ export interface RequestLifecycleOptions {
   deliver(m: PromptMessage): Promise<PromptRefusal | undefined>;
   /** A turn with no tool call for this long ends (ms; the fallback for a missing or silent hook). */
   idleMs: number;
+  /** A stopped turn with no tool call for this long ends (default `STOP_GRACE_MS`, capped by `idleMs`). */
+  stopGraceMs?: number;
   /** Least time between two status lines of one request while its state is unchanged (default `STATUS_INTERVAL_MS`). */
   statusMs?: number;
   /** The base document now, read when an entry commits (`[Undo request]` undoes only on the document the request edited). */
@@ -310,15 +319,16 @@ export class RequestLifecycle {
     void this.next();
   }
 
-  /** Restarts the idle fallback. */
+  /** Restarts the idle fallback (the shorter stop grace while stopping). */
   private touch(): void {
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
     if (!this.turn || this.inFlight.size) return;
+    const ms = this.stopping ? Math.min(this.opts.idleMs, this.opts.stopGraceMs ?? STOP_GRACE_MS) : this.opts.idleMs;
     this.idleTimer = setTimeout(() => {
-      this.opts.log?.(`in-game requests: no tool call for ${this.opts.idleMs} ms, so the turn is taken as ended`);
+      this.opts.log?.(`in-game requests: no tool call for ${ms} ms${this.stopping ? " after a stop" : ""}, so the turn is taken as ended`);
       this.endTurn(true);
-    }, this.opts.idleMs);
+    }, ms);
     this.idleTimer.unref?.();
   }
 
@@ -338,6 +348,7 @@ export class RequestLifecycle {
       this.turnCtl.abort(refusal("stopped", STOPPED_TEXT));
       this.opts.onStop?.();
     }
+    this.touch();
     return now;
   }
 

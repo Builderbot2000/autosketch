@@ -52,7 +52,7 @@ afterEach(async () => {
 
 const ChannelNote = z.object({ method: z.literal(CHANNEL_METHOD), params: z.object({ content: z.string(), meta: z.record(z.string()) }) });
 
-async function setup(opts: { features?: string[]; idleMs?: number; undo?: boolean } = {}) {
+async function setup(opts: { features?: string[]; idleMs?: number; stopGraceMs?: number; undo?: boolean } = {}) {
   host = await FakeHost.start({ volumes: { work: WORK }, singleplayer: false, host: null, ...(opts.features ? { features: opts.features } : {}) });
   const session = new Session(tempDir());
   link = new LiveLink(session, { ackWaitMs: 2000, backoff: { minMs: 20, maxMs: 50 } });
@@ -70,6 +70,7 @@ async function setup(opts: { features?: string[]; idleMs?: number; undo?: boolea
   inGame = new InGameRequests(link, {
     promptPlayers: ["Dev", "Kev"],
     idleMs: opts.idleMs ?? 60_000,
+    ...(opts.stopGraceMs !== undefined ? { stopGraceMs: opts.stopGraceMs } : {}),
     activityMs: 0,
     statusMs: 20,
     subscribe: (fn) => session.subscribe(fn),
@@ -266,6 +267,19 @@ describe("request lifecycle (19, Part A)", () => {
     await client.callTool({ name: "world_reply", arguments: { lines: ["Done."], done: true } });
     await new Promise((r) => setTimeout(r, 40));
     expect(host.statusOf(4)!.state).toBe("working");
+  });
+
+  it("with no turn signal, a stopped turn ends after the stop grace, not the whole idleMs; the next queued prompt goes", async () => {
+    const { client, host, events } = await setup({ idleMs: 60_000, stopGraceMs: 80 });
+    await host.playerAsk(HOST, "build a wall");
+    await host.playerAsk(HOST, "next");
+    await host.playerControl(HOST, "stop");
+    await statusIs(host, 1, "stopping");
+    // The agent's refused calls restart the grace; once it goes quiet, the turn ends.
+    expect((await client.callTool({ name: "world_reply", arguments: { lines: ["ok"], done: true } })).isError).toBe(true);
+    await statusIs(host, 1, "stopped");
+    await host.waitFor(() => events.length === 2);
+    expect(events[1]!.meta.request).toBe("2");
   });
 
   it("the idle fallback waits for a call in flight", async () => {

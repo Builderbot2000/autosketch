@@ -7,6 +7,20 @@
           { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/no-silo-resume.mjs\"" }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/dist/server/index.js\" hook turn-end", "async": true, "timeout": 10 }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/dist/server/index.js\" hook turn-end", "async": true, "timeout": 10 }
+        ]
+      }
     ]
   }
 }

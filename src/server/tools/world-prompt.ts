@@ -117,6 +117,9 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
         const last = g.reply([CLICK_CHOICES_LINE], { ...to, ...tag, ...(a.done ? { done: true } : {}) });
         answered = { open: last.open, held: last.held };
       }
+      // A question ends the agent's turn while it waits for the answer (the fallback without the turn-end hook, `19`).
+      const askedOn = a.request ?? request?.id;
+      if (question && askedOn !== undefined && !a.done) g.asked?.(askedOn);
       for (const stored of [list, question]) {
         if (!stored) continue;
         stored.request = request?.id ?? null;

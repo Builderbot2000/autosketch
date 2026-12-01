@@ -9,7 +9,9 @@ import { join } from "node:path";
  * `<AUTOSKETCH_HOME>/run/mcp-<pid>.json` (`~/.autosketch/run/` by default), holding its port and a
  * random token, and removes it on exit. The plugin's `Stop` hook (`autosketch hook turn-end`,
  * `src/cli/hook.ts`) reads every port file, drops those whose process is gone, and posts to each
- * live one. The token guards `POST /v1/hooks/turn-end` (`http.ts`): only a process that can read the
+ * live one started by the same Claude Code session (`sameAgent`): every Claude Code session (each
+ * terminal or VS Code chat) starts its own MCP, and one session's turn end must not conclude the
+ * in-game requests of another's. The token guards `POST /v1/hooks/turn-end` (`http.ts`): only a process that can read the
  * user's own `~/.autosketch` can end a turn.
  *
  * Only node built-ins here, so the hook command stays small.
@@ -22,6 +24,35 @@ export interface PortFile {
   pid: number;
   port: number;
   token: string;
+  /** The Claude Code process that started the MCP (its messaging socket path), when Claude Code set one. */
+  agent?: string;
+  /** The Claude Code session id the MCP was started in, when Claude Code set one. */
+  session?: string;
+}
+
+/** Which Claude Code session a process belongs to, from the environment Claude Code gives its children. */
+export interface AgentId {
+  /** `CLAUDE_CODE_MESSAGING_SOCKET`: per Claude Code process, so it outlives a `/clear` (a new session id). */
+  agent?: string;
+  /** `CLAUDE_CODE_SESSION_ID` (or the hook input's `session_id`). */
+  session?: string;
+}
+
+export function agentId(env: Readonly<Record<string, string | undefined>> = process.env): AgentId {
+  const agent = env.CLAUDE_CODE_MESSAGING_SOCKET || undefined;
+  const session = env.CLAUDE_CODE_SESSION_ID || undefined;
+  return { ...(agent ? { agent } : {}), ...(session ? { session } : {}) };
+}
+
+/**
+ * Whether a turn end from `me` is for the MCP of port file `f`: the same Claude Code process when
+ * both know it, else the same session id; when either side knows neither (an older MCP or Claude
+ * Code), true, as before this check.
+ */
+export function sameAgent(f: AgentId, me: AgentId): boolean {
+  if (f.agent && me.agent) return f.agent === me.agent;
+  if (f.session && me.session) return f.session === me.session;
+  return true;
 }
 
 /** `<AUTOSKETCH_HOME>/run` (as `autosketchHome` in core/config.ts). */
@@ -32,12 +63,13 @@ export function runDir(env: Readonly<Record<string, string | undefined>> = proce
 export const newToken = (): string => randomBytes(32).toString("hex");
 
 /** Writes this process's port file (owner-only, atomically) and returns its path. */
-export function writePortFile(dir: string, entry: Omit<PortFile, "v" | "pid"> & { pid?: number }): string {
+export function writePortFile(dir: string, entry: Omit<PortFile, "v" | "pid" | "agent" | "session"> & { pid?: number; id?: AgentId }): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const pid = entry.pid ?? process.pid;
   const path = join(dir, `mcp-${pid}.json`);
   const tmp = `${path}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ v: 1, pid, port: entry.port, token: entry.token } satisfies PortFile)}\n`, { mode: 0o600 });
+  const id = entry.id ?? agentId();
+  writeFileSync(tmp, `${JSON.stringify({ v: 1, pid, port: entry.port, token: entry.token, ...id } satisfies PortFile)}\n`, { mode: 0o600 });
   renameSync(tmp, path);
   return path;
 }
@@ -84,7 +116,9 @@ export function livePortFiles(dir: string, isAlive: (pid: number) => boolean = a
       removePortFile(join(dir, name));
       continue;
     }
-    out.push({ v: 1, pid: f.pid, port: f.port, token: f.token });
+    const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+    const agent = str(f.agent), session = str(f.session);
+    out.push({ v: 1, pid: f.pid, port: f.port, token: f.token, ...(agent ? { agent } : {}), ...(session ? { session } : {}) });
   }
   return out;
 }

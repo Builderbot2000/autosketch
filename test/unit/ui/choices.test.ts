@@ -364,6 +364,8 @@ describe("choices.pick and typed numbers (18, piece 7)", () => {
     await call("world_reply", { lines: ["Again?"], choices: ["yes", "no"] });
     await host.playerAsk(HOST, "1", {}, { mode: "plan" });
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
+    // The fold follows the prompt's result on the wire.
+    await host.waitFor(() => host.folds.length === 2);
     expect(host.folds.at(-1)).toEqual({ type: "choices.answered", question: "q2", index: 0 });
   });
 

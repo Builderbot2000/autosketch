@@ -1,11 +1,12 @@
-import { livePortFiles, runDir, TURN_END_PATH, type PortFile } from "../observe/turn-hook.js";
+import { agentId, livePortFiles, runDir, sameAgent, TURN_END_PATH, type AgentId, type PortFile } from "../observe/turn-hook.js";
 
 /**
  * `autosketch hook turn-end` (docs/design/19-canvas-and-requests.md, *When a request has concluded*):
  * the command the Claude Code plugin's `Stop` and `StopFailure` hooks run
  * (`packaging/claude-plugin/hooks/hooks.json`). It reads Claude Code's hook input from stdin when
- * there is any, then posts `turn.end` to every live MCP's turn-end route (the port files,
- * `observe/turn-hook.ts`) with that MCP's token.
+ * there is any, then posts `turn.end` to the turn-end route of every live MCP started by
+ * the same Claude Code session (the port files and `sameAgent`, `observe/turn-hook.ts`) with that
+ * MCP's token.
  *
  * It never blocks the turn: everything is bounded by `timeoutMs` (1 s), failures are silent, it
  * prints nothing and always exits 0.
@@ -17,6 +18,8 @@ export interface HookDeps {
   /** Claude Code's hook input (JSON); default stdin when it isn't a terminal. */
   input?: () => Promise<string>;
   timeoutMs?: number;
+  /** Which Claude Code session runs the hook; default from the environment (`agentId`), the input's session id winning. */
+  id?: AgentId;
   /** The POST; default `fetch`. */
   post?: (url: string, init: { headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<unknown>;
 }
@@ -29,10 +32,14 @@ export async function runHook(args: string[], deps: HookDeps = {}): Promise<numb
   const timeoutMs = deps.timeoutMs ?? HOOK_TIMEOUT_MS;
   const started = Date.now();
   try {
-    const files = livePortFiles(deps.dir ?? runDir());
-    if (!files.length) return 0;
+    const live = livePortFiles(deps.dir ?? runDir());
+    if (!live.length) return 0;
     const raw = await withTimeout((deps.input ?? readStdin)(), Math.min(250, timeoutMs), "");
-    const body = JSON.stringify(hookBody(raw));
+    const parsed = hookBody(raw);
+    const me: AgentId = { ...(deps.id ?? agentId()), ...(parsed.session ? { session: parsed.session } : {}) };
+    const files = live.filter((f) => sameAgent(f, me));
+    if (!files.length) return 0;
+    const body = JSON.stringify(parsed);
     const signal = AbortSignal.timeout(Math.max(1, timeoutMs - (Date.now() - started)));
     const post = deps.post ?? ((url, init) => fetch(url, { method: "POST", ...init }));
     await Promise.allSettled(files.map((f: PortFile) => post(`http://127.0.0.1:${f.port}${TURN_END_PATH}`, { headers: { authorization: `Bearer ${f.token}`, "content-type": "application/json" }, body, signal })));

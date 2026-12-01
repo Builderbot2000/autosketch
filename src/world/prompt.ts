@@ -1,4 +1,5 @@
 import type { PublicBox, Vec3 } from "../core/region.js";
+import type { ObserveEvent } from "../core/events.js";
 import { choiceText, typedChoice, type Choices } from "../core/choices.js";
 import type { EventListener } from "../core/fanout.js";
 import { lookTarget, removeCamera, saveCamera } from "../document/cameras.js";
@@ -97,6 +98,12 @@ export interface InGameReplies {
    * linked document since its last successful render (`19`, *Visual check before done*). Optional for test doubles.
    */
   reviewPending?(request?: number): string | undefined;
+  /**
+   * The agent asked `request`'s player a multiple-choice question (`world_reply` `choices`): it ends
+   * its turn to wait for the answer, so without the turn-end hook the request concludes here, as
+   * Claude Code's turn ends after a question (`19`). Optional for test doubles.
+   */
+  asked?(request: number): void;
 }
 
 export interface InGameRequestsOptions extends PromptSettings {
@@ -112,6 +119,8 @@ export interface InGameRequestsOptions extends PromptSettings {
   autoLink?: boolean;
   /** The session's component set (`Session.componentSet`): its reminder line ends each request's event text while it has entries (`17`, piece 1, *Reminders*). */
   componentSet?: { remind(text: string): string };
+  /** The observe log for the request lifecycle (`request.state`). */
+  emit?: (e: Extract<ObserveEvent, { kind: "request.state" }>) => void;
   /** The session's questions asked with choices (`Session.choices`, `18` piece 7): a typed number answers the open one. */
   choices?: Pick<Choices, "openOn">;
   /** Subscribes to the Claude Code turn's end (`turn.end` on the observe bus, `19`); returns the unsubscribe function. Without it only the fallbacks end a turn. */
@@ -180,6 +189,7 @@ export class InGameRequests implements InGameReplies {
       ...(opts.undo ? { undo: opts.undo } : {}),
       // The mod drops the patches it hasn't started (`patch.drop`, sent only to a mod listing `requests`).
       onStop: () => link.bridge.send(PATCH_DROP),
+      ...(opts.emit ? { emit: opts.emit } : {}),
       ...(opts.log ? { log: opts.log } : {}),
     });
     this.offs.push(opts.subscribe((e, doc) => this.lifecycle.onEvent(e, doc)));
@@ -211,12 +221,17 @@ export class InGameRequests implements InGameReplies {
     const { action: _a, question: _q, ...plain } = opts;
     const r = this.stream.reply(lines, this.clickable ? opts : plain);
     // The fallback while no hook has reported this session (`19`): `done` concludes its request.
-    if (opts.done) this.lifecycle.replyDone(r.open ? r.request?.id : undefined);
+    // The request named, even when it isn't the open one (requests sent into a running turn share it): the lifecycle checks it is running.
+    if (opts.done) this.lifecycle.replyDone(opts.request ?? (r.open ? r.request?.id : undefined));
     return this.held ? { ...r, held: this.held.mode } : r;
   }
 
   get clickable(): boolean {
     return this.link.bridge.ui;
+  }
+
+  asked(request: number): void {
+    this.lifecycle.replyDone(request, "question");
   }
 
   reviewPending(request?: number): string | undefined {

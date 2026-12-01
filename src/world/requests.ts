@@ -96,7 +96,18 @@ export interface RequestEntry {
   looked?: number;
   /** What its last status said, to rate-limit and skip repeats. */
   sent?: { state: RequestState; calls: number; sec: number; pos: number | undefined; at: number };
+  /** The last state written to the observe log (`request.state`), to log each change once. */
+  logged?: RequestState;
+  /** What concluded it (`request.state` `by`). */
+  endedBy?: RequestEndedBy;
 }
+
+/**
+ * What concluded a request, for the observe log: the hook's `turn.end`, the agent's `world_reply
+ * done` or question (fallbacks without the hook), a later request's `done` (an earlier request of
+ * the same turn the agent had already answered), the idle fallback, or never ran.
+ */
+export type RequestEndedBy = "turn.end" | "done" | "question" | "superseded" | "idle" | "cancelled" | "refused";
 
 /** The answer to a request-control `ui.request` (`13`, *Request kinds*), for `ui/requests.ts` to send. */
 export type ControlAnswer = { ok: true; result: Record<string, unknown> } | { ok: false; error: "answered" | "not_found" | "refused" | "bad_request"; message: string };
@@ -121,6 +132,8 @@ export interface RequestLifecycleOptions {
   undo?(request: number, edits: RequestEdits): Promise<UndoDone | Extract<ControlAnswer, { ok: false }>>;
   /** Called on a stop, after the states changed (the entry point sends `patch.drop` here). */
   onStop?(): void;
+  /** The observe log (`request.state` on each change of a request's state). */
+  emit?(e: Extract<ObserveEvent, { kind: "request.state" }>): void;
   now?(): number;
   log?(msg: string): void;
 }
@@ -248,6 +261,7 @@ export class RequestLifecycle {
   private neverRan(e: RequestEntry, why: "cancelled" | PromptRefusal): void {
     e.state = "stopped";
     e.never = why;
+    e.endedBy = why === "cancelled" ? "cancelled" : "refused";
     delete e.prompt;
     this.status(e, true);
     if (why !== "cancelled") this.notice(e.player, `Autosketch: queued request ${e.id} couldn't be delivered (${why}).`);
@@ -304,39 +318,48 @@ export class RequestLifecycle {
   /** The hook reported the turn's end (`turn.end` on the observe bus). */
   turnEnded(): void {
     this.hookSeen = true;
-    this.endTurn(false);
+    this.endTurn("turn.end");
   }
 
   /**
-   * The agent answered `request` with `world_reply done`: the fallback while no hook has reported
-   * this session. Concludes that request; the turn ends once none in it is still running.
+   * The agent answered `request` with `world_reply done` (`how` "done"), or asked its player a
+   * question (`how` "question"; the agent ends its turn to wait for the answer, as Claude Code does):
+   * the fallbacks while no hook has reported this session. Concludes that request and every request
+   * delivered before it in the turn: the agent takes a turn's requests in order, so an earlier one
+   * still `working` is one it answered without `done` (a question the player skipped by sending a
+   * new prompt, or a reply in words). Left running, such a request kept the turn open for as long as
+   * the agent kept calling tools, and every new prompt queued behind a turn that wasn't working.
+   * The turn ends once none in it is still running.
    */
-  replyDone(request: number | undefined): void {
+  replyDone(request: number | undefined, how: "done" | "question" = "done"): void {
     if (this.hookSeen || !this.turn || request === undefined) return;
-    const e = this.turn.entries.find((r) => r.id === request);
-    if (!e || e.state !== "working") return;
-    if (this.turn.entries.every((r) => r === e || (r.state !== "working" && r.state !== "stopping"))) return this.endTurn(true);
-    this.conclude(e, true);
+    const entries = this.turn.entries;
+    const at = entries.findIndex((r) => r.id === request);
+    if (at < 0 || entries[at]!.state !== "working") return;
+    if (entries.every((r, i) => i <= at || (r.state !== "working" && r.state !== "stopping"))) return this.endTurn(how, request);
+    for (let i = 0; i <= at; i++) this.conclude(entries[i]!, i === at ? how : "superseded");
   }
 
-  private conclude(e: RequestEntry, fallback: boolean): void {
+  private conclude(e: RequestEntry, by: RequestEndedBy): void {
     if (e.state === "working") {
       e.state = "done";
-      if (fallback) e.noTurnSignal = true;
+      if (by !== "turn.end") e.noTurnSignal = true;
     } else if (e.state === "stopping") e.state = "stopped";
     else return;
     e.endedAt = this.now();
+    e.endedBy = by;
     this.status(e, true);
   }
 
-  private endTurn(fallback: boolean): void {
+  /** Ends the turn; with `request`, `by` is that request's and the others were superseded by it. */
+  private endTurn(by: RequestEndedBy, request?: number): void {
     const t = this.turn;
     if (!t) return;
     this.turn = undefined;
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
     this.stopTick();
-    for (const e of t.entries) this.conclude(e, fallback);
+    for (const e of t.entries) this.conclude(e, request === undefined || e.id === request ? by : "superseded");
     this.turnCtl = undefined;
     void this.next();
   }
@@ -349,7 +372,7 @@ export class RequestLifecycle {
     const ms = this.stopping ? Math.min(this.opts.idleMs, this.opts.stopGraceMs ?? STOP_GRACE_MS) : this.opts.idleMs;
     this.idleTimer = setTimeout(() => {
       this.opts.log?.(`in-game requests: no tool call for ${ms} ms${this.stopping ? " after a stop" : ""}, so the turn is taken as ended`);
-      this.endTurn(true);
+      this.endTurn("idle");
     }, ms);
     this.idleTimer.unref?.();
   }
@@ -541,6 +564,11 @@ export class RequestLifecycle {
    * change of state (running, done, stopped) instead.
    */
   private status(e: RequestEntry, force: boolean): void {
+    if (e.logged !== e.state) {
+      e.logged = e.state;
+      const ended = e.state === "done" || e.state === "stopped";
+      this.opts.emit?.({ kind: "request.state", request: e.id, state: e.state, ...(ended && e.endedBy ? { by: e.endedBy } : {}) });
+    }
     const m = this.statusOf(e);
     const sec = Math.floor(m.elapsedMs / 1000);
     const last = e.sent;

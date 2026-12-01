@@ -56,7 +56,12 @@ export type ObserveEvent =
   // The Claude Code turn ended (19, *When a request has concluded*): the plugin's `Stop` hook posted to
   // `/v1/hooks/turn-end` (src/observe/http.ts). `at` is when it arrived (epoch ms); `reason` is
   // "stop" (`Stop`) or "error" (`StopFailure`); `session` is Claude Code's session id when the hook gave one.
-  | { kind: "turn.end"; at: number; reason?: string; session?: string };
+  | { kind: "turn.end"; at: number; reason?: string; session?: string }
+  // An in-game request changed state (19; src/world/requests.ts): queued, working, stopping, done or
+  // stopped. `by` says what concluded it (done or stopped only): the hook's turn.end, the agent's
+  // world_reply done or question, a later request's done ("superseded"), the idle fallback, or a
+  // cancel or delivery refusal before it ran.
+  | { kind: "request.state"; request: number; state: "queued" | "working" | "stopping" | "done" | "stopped"; by?: "turn.end" | "done" | "question" | "superseded" | "idle" | "cancelled" | "refused" };
 
 export type ObserveKind = ObserveEvent["kind"];
 

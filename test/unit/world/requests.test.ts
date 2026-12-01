@@ -67,7 +67,9 @@ async function setup(opts: { features?: string[]; idleMs?: number; stopGraceMs?:
   await Promise.all([server.connect(a), client.connect(b)]);
   // A synthetic `turn.end` source, as the observe bus is in the entry point.
   const turnFns: (() => void)[] = [];
+  const logged: { request: number; state: string; by?: string }[] = [];
   inGame = new InGameRequests(link, {
+    emit: (e) => void logged.push({ request: e.request, state: e.state, ...(e.by ? { by: e.by } : {}) }),
     promptPlayers: ["Dev", "Kev"],
     idleMs: opts.idleMs ?? 60_000,
     ...(opts.stopGraceMs !== undefined ? { stopGraceMs: opts.stopGraceMs } : {}),
@@ -90,7 +92,7 @@ async function setup(opts: { features?: string[]; idleMs?: number; stopGraceMs?:
   const opened = await client.callTool({ name: "doc_open", arguments: { world: true } });
   expect(texts(opened)[0]).toContain("Linked to the world");
   const turnEnd = () => turnFns.forEach((f) => f());
-  return { session, client, host, events, turnEnd };
+  return { session, client, host, events, turnEnd, logged };
 }
 
 const states = (h: FakeHost, request: number) => h.statuses.filter((s) => s.request === request).map((s) => s.state);
@@ -303,6 +305,48 @@ describe("request lifecycle (19, Part A)", () => {
     await client.callTool({ name: "world_reply", arguments: { lines: ["Done."], done: true } });
     await new Promise((r) => setTimeout(r, 40));
     expect(host.statusOf(4)!.state).toBe("working");
+  });
+
+  it("with no turn signal, a question ends the turn: a new prompt that skips the choices is delivered, not queued", async () => {
+    const { client, host, logged } = await setup();
+    await host.playerAsk(HOST, "add a spire");
+    const asked = await client.callTool({ name: "world_reply", arguments: { lines: ["Which side?"], choices: ["East", "West"] } });
+    expect(asked.isError).toBeFalsy();
+    await statusIs(host, 1, "done");
+    expect(host.statusOf(1)).toMatchObject({ noTurnSignal: true });
+    expect(await host.playerAsk(HOST, "actually, make it taller")).toMatchObject({ delivered: true });
+    await statusIs(host, 2, "working");
+    expect(inGame!.lifecycle.running.map((e) => e.id)).toEqual([2]);
+    expect(logged).toEqual([
+      { request: 1, state: "working" },
+      { request: 1, state: "done", by: "question" },
+      { request: 2, state: "working" },
+    ]);
+  });
+
+  it("with no turn signal, done on a request concludes the earlier ones of its turn, answered without done; later ones keep running", async () => {
+    const { client, host, logged } = await setup();
+    await host.playerAsk(HOST, "one");
+    await client.callTool({ name: "world_reply", arguments: { lines: ["Here is what I think."], request: 1 } });
+    // Sent while the turn looks busy: queued, then Send now into the turn.
+    expect(await host.playerAsk(HOST, "two")).toMatchObject({ queued: true });
+    expect(await inGame!.requestControl("queue.send", { request: 2 })).toMatchObject({ ok: true });
+    expect(await host.playerAsk(HOST, "three")).toMatchObject({ queued: true });
+    expect(await inGame!.requestControl("queue.send", { request: 3 })).toMatchObject({ ok: true });
+    await statusIs(host, 3, "working");
+    await client.callTool({ name: "world_reply", arguments: { lines: ["Two done."], done: true, request: 2 } });
+    await statusIs(host, 1, "done");
+    await statusIs(host, 2, "done");
+    expect(host.statusOf(3)!.state).toBe("working");
+    await client.callTool({ name: "world_reply", arguments: { lines: ["Three done."], done: true, request: 3 } });
+    await statusIs(host, 3, "done");
+    // The turn has ended: the next prompt goes straight through.
+    expect(await host.playerAsk(HOST, "four")).toMatchObject({ delivered: true });
+    expect(logged.filter((l) => l.state === "done")).toEqual([
+      { request: 1, state: "done", by: "superseded" },
+      { request: 2, state: "done", by: "done" },
+      { request: 3, state: "done", by: "done" },
+    ]);
   });
 
   it("with no turn signal, a stopped turn ends after the stop grace, not the whole idleMs; the next queued prompt goes", async () => {

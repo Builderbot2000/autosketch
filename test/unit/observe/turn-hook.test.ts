@@ -10,7 +10,7 @@ import { Settings } from "../../../src/core/settings.js";
 import { Document } from "../../../src/document/document.js";
 import { ObserveHttp } from "../../../src/observe/http.js";
 import { startObserve } from "../../../src/observe/index.js";
-import { livePortFiles, pluginHook, turnHookLine, writePortFile } from "../../../src/observe/turn-hook.js";
+import { agentId, livePortFiles, pluginHook, sameAgent, turnHookLine, writePortFile } from "../../../src/observe/turn-hook.js";
 
 /** The turn-end hook and its route (19, *When a request has concluded*). */
 
@@ -77,7 +77,7 @@ describe("port file", () => {
     const files = readdirSync(dir);
     expect(files).toEqual([`mcp-${process.pid}.json`]);
     const f = JSON.parse(readFileSync(join(dir, files[0]!), "utf8"));
-    expect(f).toEqual({ v: 1, pid: process.pid, port: o.http!.port, token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(f).toEqual({ v: 1, pid: process.pid, port: o.http!.port, token: expect.stringMatching(/^[0-9a-f]{64}$/), ...agentId() });
     if (process.platform !== "win32") expect(statSync(join(dir, files[0]!)).mode & 0o077).toBe(0);
     expect(o.turnHook()).toEqual({ listening: true, reports: 0 });
     await o.close();
@@ -100,7 +100,7 @@ describe("port file", () => {
     writePortFile(dir, { pid: 222, port: 2, token: "b" });
     writeFileSync(join(dir, "mcp-333.json"), "{");
     writeFileSync(join(dir, "other.json"), "{}");
-    expect(livePortFiles(dir, (pid) => pid === 222)).toEqual([{ v: 1, pid: 222, port: 2, token: "b" }]);
+    expect(livePortFiles(dir, (pid) => pid === 222)).toEqual([{ v: 1, pid: 222, port: 2, token: "b", ...agentId() }]);
     expect(readdirSync(dir).sort()).toEqual(["mcp-222.json", "mcp-333.json", "other.json"]);
     expect(livePortFiles(join(dir, "none"))).toEqual([]);
   });
@@ -138,6 +138,45 @@ describe("autosketch hook turn-end", () => {
     expect(got).toMatchObject([{ kind: "turn.end", reason: "stop" }]);
     await a.close();
     await b.close();
+  });
+
+  it("pings only the MCPs of its own Claude Code session (process first, else session id); unknown ones as before", async () => {
+    const dir = join(temp(), "run");
+    mkdirSync(dir);
+    const hits: string[] = [];
+    const servers: ObserveHttp[] = [];
+    const add = async (name: string, pid: number, id: { agent?: string; session?: string }) => {
+      const h = new ObserveHttp({ port: 0, publish: () => void hits.push(name), turnEndToken: `t-${name}` });
+      await h.start();
+      servers.push(h);
+      writePortFile(dir, { pid, port: h.port, token: `t-${name}`, id });
+    };
+    // Live pids: this process, its parent, and a child kept alive for the test.
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+    await add("mine", process.pid, { agent: "/run/cc-socks/1.sock", session: "old-session" });
+    await add("other", process.ppid, { agent: "/run/cc-socks/2.sock", session: "s-2" });
+    await add("legacy", child.pid!, {});
+    // After a /clear the session id is new, but the Claude Code process (its socket) is the same.
+    const input = JSON.stringify({ session_id: "new-session", hook_event_name: "Stop" });
+    expect(await runHook(["turn-end"], { dir, input: async () => input, id: { agent: "/run/cc-socks/1.sock", session: "new-session" } })).toBe(0);
+    expect(hits.sort()).toEqual(["legacy", "mine"]);
+    // Without a socket, the session id decides.
+    hits.length = 0;
+    expect(await runHook(["turn-end"], { dir, input: async () => JSON.stringify({ session_id: "s-2" }), id: {} })).toBe(0);
+    expect(hits.sort()).toEqual(["legacy", "other"]);
+    child.kill();
+    for (const h of servers) await h.close();
+  });
+
+  it("sameAgent: the process when both know it, else the session, else true", () => {
+    expect(sameAgent({ agent: "a", session: "x" }, { agent: "a", session: "y" })).toBe(true);
+    expect(sameAgent({ agent: "a", session: "x" }, { agent: "b", session: "x" })).toBe(false);
+    expect(sameAgent({ session: "x" }, { agent: "b", session: "x" })).toBe(true);
+    expect(sameAgent({ session: "x" }, { session: "y" })).toBe(false);
+    expect(sameAgent({}, { agent: "a", session: "x" })).toBe(true);
+    expect(sameAgent({ agent: "a" }, {})).toBe(true);
+    expect(agentId({ CLAUDE_CODE_MESSAGING_SOCKET: "/s", CLAUDE_CODE_SESSION_ID: "id" })).toEqual({ agent: "/s", session: "id" });
+    expect(agentId({})).toEqual({});
   });
 
   it("with no MCP running returns at once with 0; with an MCP that never answers, within the 1 s budget", async () => {

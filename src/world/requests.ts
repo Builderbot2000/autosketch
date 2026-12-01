@@ -44,6 +44,10 @@ import { isWorldSync } from "./sync.js";
  * - **Undo** (*Stop*, step 5; *Settled in step Q2*): the base document's journal entries committed
  *   while a request was `working` or `stopping` are its edits (`world_sync` entries are the world's,
  *   not its own); `request.undo` on a concluded request undoes them as one step (`opts.undo`).
+ * - **Visual check** (*Visual check before done*): a request's own edits are counted, and a
+ *   successful `render` (an image came back) marks them all as looked at. `unreviewed` names a
+ *   request with edits since its last render: `world_reply done` is refused for it, and a request
+ *   that concludes that way says `not visually checked` on its line.
  * - **Status lines** (*Status line*): with `requests` on both hellos, a `chat` kind `status` per
  *   request on each state change and at most once per `statusMs` while its counts move; without it,
  *   a plain `chat` activity line on each state change.
@@ -86,6 +90,10 @@ export interface RequestEntry {
   edits?: RequestEdits;
   /** How many of its entries `[Undo request]` undid. */
   undone?: number;
+  /** Its own edits so far (base-document entries, no `world_sync`), counted across relinks (*Visual check before done*). */
+  edited?: number;
+  /** `edited` as it was at its last successful `render`. */
+  looked?: number;
   /** What its last status said, to rate-limit and skip repeats. */
   sent?: { state: RequestState; calls: number; sec: number; pos: number | undefined; at: number };
 }
@@ -259,8 +267,11 @@ export class RequestLifecycle {
   onEvent(e: ObserveEvent, doc?: string): void {
     if (e.kind === "doc.op") return this.recordEdit(e, doc);
     if (e.kind === "call.start") this.inFlight.add(e.call);
-    else if (e.kind === "call.end") this.inFlight.delete(e.call);
-    else return;
+    else if (e.kind === "call.end") {
+      this.inFlight.delete(e.call);
+      // A render that drew an image is a look at everything the running requests have edited so far.
+      if (e.tool === "render" && e.ok && e.images > 0) for (const r of this.turn?.entries ?? []) if (r.state === "working" || r.state === "stopping") r.looked = r.edited ?? 0;
+    } else return;
     if (!this.turn) return;
     if (e.kind === "call.start") for (const r of this.turn.entries) if (r.state === "working" || r.state === "stopping") r.calls++;
     this.touch();
@@ -269,6 +280,7 @@ export class RequestLifecycle {
   /** A base-document journal entry committed: it is an edit of every request of the turn still running (not of a `world_sync`). */
   private recordEdit(e: Extract<ObserveEvent, { kind: "doc.op" }>, tag: string | undefined): void {
     if (tag !== "base" || !this.turn || isWorldSync(e)) return;
+    for (const r of this.turn.entries) if (r.state === "working" || r.state === "stopping") r.edited = (r.edited ?? 0) + 1;
     const doc = this.opts.baseDoc?.();
     if (!doc) return;
     for (const r of this.turn.entries) {
@@ -277,6 +289,16 @@ export class RequestLifecycle {
       if (r.edits?.doc !== doc) r.edits = { doc, seqs: [] };
       r.edits.seqs.push(e.jseq);
     }
+  }
+
+  /**
+   * The running request `request` (default: the first one working) when it has edits since its last
+   * successful render (*Visual check before done*): `world_reply done` is refused for it.
+   */
+  unreviewed(request?: number): { id: number; edits: number; looked: boolean } | undefined {
+    const e = this.turn?.entries.find((r) => r.state === "working" && (request === undefined || r.id === request));
+    if (!e || !pendingLook(e)) return undefined;
+    return { id: e.id, edits: (e.edited ?? 0) - (e.looked ?? 0), looked: e.looked !== undefined };
   }
 
   /** The hook reported the turn's end (`turn.end` on the observe bus). */
@@ -574,8 +596,11 @@ export function elapsed(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+/** Whether a request has edits since its last successful render (*Visual check before done*). */
+const pendingLook = (e: Pick<RequestEntry, "edited" | "looked">) => (e.edited ?? 0) > (e.looked ?? 0);
+
 /** The plain text of a status line (`19`, *Status line*; the vectors' shapes). */
-export function statusLine(e: Pick<RequestEntry, "state" | "calls" | "noTurnSignal" | "never" | "undone">, text: string, elapsedMs: number, pos: number | undefined): string {
+export function statusLine(e: Pick<RequestEntry, "state" | "calls" | "noTurnSignal" | "never" | "undone" | "edited" | "looked">, text: string, elapsedMs: number, pos: number | undefined): string {
   const t = JSON.stringify(text);
   const counts = `${e.calls} call${e.calls === 1 ? "" : "s"} · ${elapsed(elapsedMs)}${e.undone !== undefined ? ` · undone (${e.undone} entr${e.undone === 1 ? "y" : "ies"})` : ""}`;
   switch (e.state) {
@@ -586,7 +611,7 @@ export function statusLine(e: Pick<RequestEntry, "state" | "calls" | "noTurnSign
     case "stopping":
       return `■ Stopping… · ${t} · ${counts}`;
     case "done":
-      return `✔ Done${e.noTurnSignal ? " (no turn signal)" : ""} · ${t} · ${counts}`;
+      return `✔ Done${e.noTurnSignal ? " (no turn signal)" : ""}${pendingLook(e) ? " · not visually checked" : ""} · ${t} · ${counts}`;
     case "stopped":
       if (e.never === "cancelled") return `■ Cancelled · ${t}`;
       if (e.never) return `■ Not delivered (${e.never}) · ${t}`;

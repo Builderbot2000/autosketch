@@ -327,7 +327,7 @@ describe("choices.pick and typed numbers (18, piece 7)", () => {
     expect(replies(host)[2]!.lines).toEqual(["[2] Change it"]);
     const before = events.length;
     expect(ok(await host.playerClick(HOST, replies(host)[1]!))).toEqual({ request: 1 });
-    expect(events.slice(before)[0]!.content).toBe('Choice answer from Dev (request 1) to "Plan ready.": [1] "Go ahead". The player\'s answer switched request 1 to build mode. Build mode: you may edit the linked document.');
+    expect(events.slice(before)[0]!.content).toBe('Choice answer from Dev (request 1) to "Plan ready.": [1] "Go ahead". The player\'s answer switched request 1 to build mode. Build mode: you may edit the linked document. Before world_reply with done, render what you changed (camera "player" plus an elevation or close-up): done is refused while edits since your last render remain.');
     expect(inGame!.heldRequest).toBeUndefined();
     expect(inGame!.current).toMatchObject({ id: 1, mode: "build" });
     // 21, *Part A*: the fold names the mode and the player, so the mod sets that player's setting too.

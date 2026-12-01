@@ -134,7 +134,7 @@ describe("delivery (W11)", () => {
     await host.waitFor(() => events.length === 1);
     expect(events[0]!.meta).toEqual({ request: "1", player: "Dev" });
     expect(events[0]!.content).toBe(
-      'In-game build request from Dev: "put a balcony here". Build mode: you may edit the linked document. Work volume 16×16×16, context +3 (scope "base"). ' +
+      'In-game build request from Dev: "put a balcony here". Build mode: you may edit the linked document. Before world_reply with done, render what you changed (camera "player" plus an elevation or close-up): done is refused while edits since your last render remain. Work volume 16×16×16, context +3 (scope "base"). ' +
         'Looking at minecraft:oak_planks (south face), saved as "target". Focus box 5×3×2, saved as "focus". ' +
         'Standing at (10, 5, 8) facing north; your view is saved as camera "player". ' +
         "Answer the player with world_reply (request 1); pass done: true when finished.",
@@ -255,12 +255,13 @@ describe("streams back (W11)", () => {
     await host.playerAsk(HOST, "build a wall");
     for (let i = 0; i < 3; i++) await client.callTool({ name: "fill", arguments: { box: { min: [i, 0, 0], max: [i, 1, 0] }, pattern: "stone" } });
     await client.callTool({ name: "fill", arguments: { box: { min: [0, 0, 0], max: [0, 0, 0] }, pattern: "no_such_block_xyz" } });
+    await client.callTool({ name: "render", arguments: { views: ["front"], size: 128 } }); // done waits for a look (19)
     const r = await client.callTool({ name: "world_reply", arguments: { lines: ["Built a 3-block wall.", "Anything else?"], done: true } });
     expect(texts(r)[0]).toBe("ok · world_reply · 2 paragraphs to Dev (request 1) · request closed");
     await host.waitFor(() => chats(host, "reply").length === 1);
     // The first call's line goes out at once; the rest wait out the interval, and the reply flushes them first.
     const activity = chats(host, "activity");
-    expect(activity.map((c) => c.lines)).toEqual([["fill: 2 blocks, world: 2 placed"], ["fill ×2: 4 blocks, world: 4 placed", "fill: failed"]]);
+    expect(activity.map((c) => c.lines)).toEqual([["fill: 2 blocks, world: 2 placed"], ["fill ×2: 4 blocks, world: 4 placed", "fill: failed", "render: 1 image"]]);
     expect(activity.every((c) => c.request === 1 && c.player === HOST.uuid)).toBe(true);
     const reply = chats(host, "reply");
     expect(reply).toEqual([{ type: "chat", request: 1, player: HOST.uuid, kind: "reply", lines: ["Built a 3-block wall.", "Anything else?"] }]);

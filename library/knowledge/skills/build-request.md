@@ -31,6 +31,7 @@ Why it exists: on long sessions the costly mistakes are rarely bad blocks. Most 
 - **Do the arithmetic before placing.** Work out how many blocks the plan should add or remove, then compare with what the op reports. If they match, you know nothing else was overwritten.
 
 ## 5. Check before saying done
+- The server enforces the minimum: `world_reply` with `done` is refused while the request has edits since your last `render`, and a request that ends without one is marked "not visually checked" on the player's status line. One render clears that check, but it isn't the review.
 - Use the review skill. In particular:
   - Look from the player's camera and from flat side elevations, not only an overview. Elevations show slopes, gaps and leftovers that angled views hide.
   - Removing parts can nick lines they shared with other parts, so re-check those lines.

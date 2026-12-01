@@ -106,6 +106,42 @@ describe("statusLine", () => {
     expect(statusLine({ state: "queued", calls: 0 }, "make the roof steeper", 0, 2)).toBe('⧗ Queued 2 · "make the roof steeper"');
     expect(statusLine({ state: "stopped", calls: 0, never: "cancelled" }, "x", 0, undefined)).toBe('■ Cancelled · "x"');
     expect(elapsed(3_723_000)).toBe("1:02:03");
+    expect(statusLine({ state: "done", calls: 5, edited: 2, looked: 1 }, "x", 1_000, undefined)).toBe('✔ Done · not visually checked · "x" · 5 calls · 0:01');
+    expect(statusLine({ state: "done", calls: 5, edited: 2, looked: 2 }, "x", 1_000, undefined)).toBe('✔ Done · "x" · 5 calls · 0:01');
+  });
+});
+
+describe("visual check before done (19)", () => {
+  const reply = (client: Client, done = true) => client.callTool({ name: "world_reply", arguments: { text: "Built it.", done } });
+
+  it("refuses done after an edit until a render, again after a later edit; replies without done pass", async () => {
+    const { client, host } = await setup();
+    await host.playerAsk(HOST, "build a wall");
+    await client.callTool({ name: "fill", arguments: FILL });
+    const refused = await reply(client);
+    expect(refused.isError).toBe(true);
+    expect(texts(refused)[0]).toMatch(/^Nothing was sent: request 1 has 1 edit to the linked document and no render yet/);
+    expect(host.received.filter((m) => m.type === "chat" && m.kind === "reply").length).toBe(0);
+    expect((await reply(client, false)).isError).toBeFalsy();
+    await client.callTool({ name: "render", arguments: { views: ["front"], size: 128 } });
+    await client.callTool({ name: "fill", arguments: { ...FILL, pattern: "andesite" } });
+    expect(texts(await reply(client))[0]).toContain("1 edit to the linked document since your last render");
+    await client.callTool({ name: "render", arguments: { views: ["iso_se"], size: 128 } });
+    expect(texts(await reply(client))[0]).toMatch(/^ok · world_reply .* request closed/);
+  });
+
+  it("a request with no edits closes without a render; one that ends unchecked says so on its line", async () => {
+    const { client, host, turnEnd } = await setup();
+    await host.playerAsk(HOST, "how tall is it?");
+    await client.callTool({ name: "doc_info", arguments: {} });
+    expect((await reply(client)).isError).toBeFalsy();
+    turnEnd();
+    await statusIs(host, 1, "done");
+    await host.playerAsk(HOST, "build a wall");
+    await client.callTool({ name: "fill", arguments: FILL });
+    turnEnd();
+    await statusIs(host, 2, "done");
+    expect(host.statusOf(2)!.lines[0]).toMatch(/^✔ Done · not visually checked · "build a wall"/);
   });
 });
 
@@ -124,7 +160,7 @@ describe("request lifecycle (19, Part A)", () => {
     const done = host.statusOf(1)!;
     expect(done).toMatchObject({ calls: 2, actions: [] });
     expect(done.noTurnSignal).toBeUndefined();
-    expect(done.lines[0]).toMatch(/^✔ Done · "build a gatehouse" · 2 calls · 0:0\d$/);
+    expect(done.lines[0]).toMatch(/^✔ Done · not visually checked · "build a gatehouse" · 2 calls · 0:0\d$/);
     expect(inGame!.lifecycle.running).toEqual([]);
   });
 

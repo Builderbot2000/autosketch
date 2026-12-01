@@ -18,14 +18,22 @@ Why it exists: a first pass usually confirms that the build *built* (it's connec
 - **Read the removed and replaced lines first.** On an addition, every removed block from the original build is either intended (a wall knocked through for a door) or damage: half a window, a shutter left without its pair, decoration now stuck to the new wall. Account for each one.
 - `render({highlight:{since:"checkpoint:original"}})` or `diff({..., render:true})` shows where those changes sit.
 
+- **Compare the counts against the plan.** If the plan should have added a known number of blocks and removed none, the diff should say so. A mismatch means something was overwritten.
+
 ## 3. Check the structure
 - `analyze`: one connected group? Anything floating (lanterns hanging under nothing, a corbel with nothing above it)? Enclosed air where you expect rooms, none where you don't.
 - `view_slice` through each place two parts meet: floors at the same levels, openings that go all the way through, no double floors or doubled beams.
+- **After a removal, re-check the lines it touched.** Taking a part out can nick lines it shared with its neighbours. A scan for straight gaps misses holes in sloped or curved lines, so redraw those from the rule that made them (the slope, the curve) and compare.
+- **Treat gap candidates as candidates.** A sloped line passing one block above a beam can look like a gap when it isn't. Look at each one before filling it.
+- **Look for leftovers after rework:** stubs, doubled posts, supports for a part that moved.
 
 ## 4. Look closely where new meets old
 - Render each junction up close: a custom view with `target` on the seam and a small `distance` (about 14–18) gives roughly 30 px per block. A whole-build render won't show seam problems.
 - Look from a low angle (small or negative `pitch`) at jetties, eaves and overhangs; that's how they're seen from the ground.
 - Use `cutaway` through the middle of the addition to check the inside.
+- **Use flat side elevations as well as angled views.** Orthographic views from the sides show slopes, alignments and loose ends that a perspective view hides.
+- **In the world, check from camera `player`, but not only from it.** It shows what the player sees. Other angles show what's behind that view. Overview renders at a few pixels per block hide tangles and loose ends.
+- **Report what you checked.** Don't call a pass working until you've looked at it closely.
 
 ## 5. Compare against the existing build's own vocabulary
 Ask these with the original in view; the answers come from that build, not from a style guide:

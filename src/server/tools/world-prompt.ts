@@ -34,7 +34,7 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
       description:
         "Answers an in-game request in game (the player sees nothing else you write). " +
         `Write text (≤${REPLY_TEXT_MAX} chars): short paragraphs separated by blank lines, shown as one message; formatting is "- " bullets, **bold** and \`code\`, nothing else (stripped in plain chat). lines (one paragraph each) is the older form; pass exactly one of the two. ` +
-        "done:true marks it answered and closes its stream of activity lines; an ask, plan or select request's mode stays in force until the player ends it in game. request defaults to the open request. " +
+        "done:true marks it answered and closes its stream of activity lines; an ask, plan or select request's mode stays in force until the player ends it in game. done is refused (nothing sent) while the request has edits since your last render: look at the result first. request defaults to the open request. " +
         `candidates (≤${MAX_CANDIDATES} library prefabs) adds a clickable [Show candidates] line opening an in-game picker; cells default to the last prefab_sheet's, and the player's picks come back as text. ` +
         `choices (≤${MAX_CHOICES}) asks a multiple-choice question after the lines: one clickable line per choice (numbered lines the player answers by typing the number on a client without the UI), plus "or type your own answer"; the chosen choice's text comes back as the player's answer. A choice given as {text, at:box} (world coordinates, e.g. a search cluster) is also pulsed in the world so the player can turn and see it. {text, mode} switches the request to that mode when the player picks it: offer it in any mode to ask for more permission (a plan's "Go ahead" with mode "build" grants edits; mode "select" grants volume changes); only the player's pick switches it. Text, <50 tokens.`,
       inputSchema: {
@@ -86,6 +86,9 @@ export function registerWorldPromptTools({ tool, session }: ToolDeps): void {
       // The wire's lines: one per paragraph, a long paragraph split into consecutive lines.
       const body = replyLines(paragraphs);
       if (!g?.connected) return fail("No game is connected, so there is no chat to reply in. In-game requests arrive only through the live world link.");
+      // The visual check (`19`, *Visual check before done*): done waits for a render after the request's last edit.
+      const pending = a.done ? g.reviewPending?.(a.request) : undefined;
+      if (pending) return fail(pending);
       let entries: CandidateItem[] | undefined;
       if (a.candidates) {
         try {

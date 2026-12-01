@@ -91,6 +91,16 @@ Decided while building `[Undo request]` (2026-11-27; code in `src/world/request-
 - **Answered** (`answered`): already undone, made no edits, or never ran (cancelled, not delivered). The status line keeps its state and gains `· undone (n entries)`, and loses the button.
 - **The button is on `stopped` lines only** (with entries, not undone yet), as *Stop* step 5 and `13`'s `actions` say and the frozen vectors show; a `done` request can be undone by the same `ui.request` (`13`: "a concluded request's id"), but its line offers no button. Reason: the vectors and the mod's tests (G1) fix the `done` line with no actions; a button on `done` lines would be a wire change for W's owner to make.
 
+### Visual check before done
+
+Asked for by the user (2026-11-29): the agent must have looked at its result before it hands it over. This is a rule, not advice, because it guards the hand-off itself, not a style choice.
+
+- **What counts.** A request's own edits are the entries *Settled in step Q2* defines (base-document journal entries committed while it runs, never `world_sync`), counted across relinks. A **look** is a `render` call that returned at least one image, any view (document or `view:"world"`), while the request runs; it covers every edit made before it.
+- **The gate.** `world_reply` with `done` is refused, with nothing sent, while the request has edits since its last look. The refusal names the count and asks for the player's camera plus an elevation or close-up of the changed area. Replies without `done` (progress, questions, choices) are never held back, and a request that made no edits (ask, plan, select, or a build answered in words) closes without a render.
+- **A turn that ends anyway.** Claude Code ends a turn without `done` (the `Stop` hook, an Esc, the idle fallback), so the gate alone can't stop an unchecked hand-off. A request that concludes `done` with edits since its last look says so on its status line: `✔ Done · not visually checked · "…"`. The player sees it; no wire change (the line is text).
+- **What it doesn't judge.** Which views, how close, whether the agent understood what it saw. Those stay with the review and build-request skills (advice). The gate only measures that a look happened after the last edit.
+- **The agent is told up front.** Build mode's line in the request event (`MODE_ALLOWS.build`) says done waits for a render, so the refusal is a reminder, not a surprise.
+
 ## Part B — Canvas and brush
 
 ### Model

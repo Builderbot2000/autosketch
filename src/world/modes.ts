@@ -56,7 +56,7 @@ const ESCALATE = (also: string) =>
 export const MODE_ALLOWS: Record<RequestMode, string> = {
   ask: `Ask mode: read and look only; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. ${ESCALATE(', or mode "select" to set the volumes')}`,
   plan: `Plan mode: look, then propose what you would build in words, in a world_reply; edits, drafts (sandboxes, other documents) and volume changes are refused while this request is open. End the proposal with choices to approve it (e.g. {text: "Go ahead", mode: "build"}) or keep planning; only the player's pick switches the mode.`,
-  build: "Build mode: you may edit the linked document.",
+  build: 'Build mode: you may edit the linked document. Before world_reply with done, render what you changed (camera "player" plus an elevation or close-up): done is refused while edits since your last render remain.',
   select:
     `Select mode: find what the player means in the world, agree on its extent with them, then set the volumes from it with world_volumes; reading the world (world_search, world_fill, world_expand, the world view) is allowed, edits and drafts (sandboxes, other documents) are refused while this request is open. ${ESCALATE("")}`,
 };

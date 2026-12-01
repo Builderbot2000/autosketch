@@ -57,6 +57,20 @@ export const CHANNEL_INSTRUCTIONS =
   'In-game requests from the linked Minecraft world arrive as <channel source="autosketch" request="…" player="…">: the player\'s words, the work volume, and handles for what they point at ' +
   '(selections "focus" and "target", camera "player"). The request names its mode (ask, plan, select or build), and edits the mode doesn\'t allow are refused while it is open. In any mode you may ask for more with a world_reply choice that carries a mode (e.g. {text: "Go ahead", mode: "build"}); only the player\'s pick switches the request. Do the work on the linked document as usual, and answer the player with world_reply (done: true when finished); they only see what you send through it.';
 
+/**
+ * The refusal of `world_reply done` for a request with edits since its last render (`19`, *Visual
+ * check before done*): what is missing and the looks that cover it, then how to retry.
+ */
+export function reviewRefusal(u: { id: number; edits: number; looked: boolean }): string {
+  const what = `${u.edits} edit${u.edits === 1 ? "" : "s"} to the linked document ${u.looked ? "since your last render" : "and no render yet"}`;
+  return (
+    `Nothing was sent: request ${u.id} has ${what}, so it can't be marked done until you have looked at the result. ` +
+    'Render what you changed first: from the player\'s view (render({views:[{camera:"player"}]})), plus a flat elevation or a close-up of the changed area ' +
+    '(e.g. views:["front","left"] with highlight:{changed:"checkpoint:<name>"}, or a {yaw, pitch, distance, target} view on a seam). Fix what you see, then send world_reply with done again, ' +
+    "saying what you checked. Replies without done are not held back."
+  );
+}
+
 /** Answers to in-game requests, as the `world_reply` tool reaches them (through `Session.inGame`). */
 export interface InGameReplies {
   /** Whether a game is connected to send to. */
@@ -78,6 +92,11 @@ export interface InGameReplies {
   readonly stopping?: boolean;
   /** Throws `request_mode` when the open request's mode allows no volume changes (`world_volumes({from})`; `19`). Optional for test doubles. */
   checkVolumeMode?(): void;
+  /**
+   * Why `done` can't be sent yet for `request` (default: the open one), or undefined: it edited the
+   * linked document since its last successful render (`19`, *Visual check before done*). Optional for test doubles.
+   */
+  reviewPending?(request?: number): string | undefined;
 }
 
 export interface InGameRequestsOptions extends PromptSettings {
@@ -198,6 +217,11 @@ export class InGameRequests implements InGameReplies {
 
   get clickable(): boolean {
     return this.link.bridge.ui;
+  }
+
+  reviewPending(request?: number): string | undefined {
+    const u = this.lifecycle.unreviewed(request ?? this.current?.id);
+    return u && reviewRefusal(u);
   }
 
   get stopping(): boolean {
